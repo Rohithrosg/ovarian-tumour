@@ -31,3 +31,11 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
   2.5th and 97.5th percentiles. A resample with one class gives NaN AUC and is ignored (nanpercentile).
 - Models saved with joblib; the Keras network is saved separately as `models/dnn_net.keras`.
 - Hold-out probabilities saved to `results/tables/holdout_predictions.csv`.
+
+## Phase 4: SHAP
+- SHAP on the saved single XGBoost model (`models/xgboost.joblib`), hold-out set, TreeExplainer
+  default output (log-odds margin).
+- Waterfall patient: among correctly predicted malignant hold-out patients, the one with the
+  lowest SUBJECT_ID (a neutral rule, not chosen for looks). Result: SUBJECT_ID 2.
+- NEU ablation uses XGBoost only, same 25 CV splits, development set only.
+- NEU missing rate is computed on all 349 patients (no model fitting involved).
