@@ -50,3 +50,14 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
 - Boundaries: max(p,1-p) == tau is retained; s == s_max is retained; p == 0.5 is HIGH.
 - Ensemble hold-out metrics are reported on all 70 at p >= 0.5 and separately on retained cases.
 - `predict.py` returns SHAP from the single XGBoost model (Phase 3), not from the ensemble.
+
+## Phase 6: label audit and noise test
+- Model: single XGBoost, CLAUDE.md settings, random_state 42, for every audit run.
+- OOF probability: the same 25 RepeatedStratifiedKFold splits (random_state 42) as Phase 2;
+  each development patient is tested 5 times; flag if mean P(recorded class) < 0.10.
+- Impossible-value checks: negative values, any `%` column > 100, Age outside 10-100,
+  Menopause not 0/1. Duplicates: identical feature rows (SUBJECT_ID ignored).
+- Removal and baseline both use `holdout_score()` with seed 42; baseline equals table3 XGBoost.
+- Noise: run r uses numpy default_rng(42+r) to pick round(rate x 279) development labels to flip
+  (no replacement, both classes); XGBoost seed stays 42; hold-out labels are never changed.
+  At 0% all 10 runs are identical, so SD is 0.
