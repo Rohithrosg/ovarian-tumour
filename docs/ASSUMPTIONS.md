@@ -13,3 +13,15 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
 ## Environment
 - Built and tested on Linux, Python 3.12.3, CPU. `requirements.txt` pins `tensorflow-cpu`,
   which is also available on Windows. On Windows, plain `tensorflow` (same version) works too.
+
+## Phase 2: models and CV
+- SVM: scikit-learn 1.10 deprecates `SVC(probability=True)`, so the CLAUDE.md fallback is used:
+  `CalibratedClassifierCV(SVC(...), method="sigmoid", ensemble=False)` (internal cv=5 default).
+- DNN: the 15% stratified internal validation split is taken from the training fold
+  (random_state 42); balanced class weights are computed on the remaining 85%.
+  EarlyStopping monitors validation loss. `tf.keras.utils.set_random_seed(42)` before each fit.
+  DNN input is the median-imputed, standardised features (same as RF and SVM).
+- XGBoost: `eval_metric="logloss"`, `n_jobs=1` for repeatability, other settings XGBoost defaults.
+- RF: `n_jobs=-1`, random_state 42.
+- CV SD is the sample SD (ddof=1) over the 25 folds. Precision uses zero_division=0.
+- The same 25 CV splits (RepeatedStratifiedKFold, random_state 42) are used for every model.
