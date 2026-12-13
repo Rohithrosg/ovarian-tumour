@@ -26,7 +26,7 @@ details it may specify beyond CLAUDE.md (see ASSUMPTIONS.md) could also explain 
 
 XGBoost details (paper → ours): precision 0.968 → 0.967, recall 0.882 → 0.853,
 specificity 0.972 → 0.972, F1 0.923 → 0.906. Confusion TP/FN/FP/TN 30/4/1/35 → 29/5/1/35.
-The paper's precision 0.968 cannot be produced exactly by 30 TP / 1 FP (= 0.968 rounds from 0.9677), consistent.
+The paper's precision 0.968 = 30/31, consistent with its confusion matrix.
 
 ## SHAP, mean |SHAP| (log-odds, hold-out)
 | Feature | Paper | Ours | Diff |
