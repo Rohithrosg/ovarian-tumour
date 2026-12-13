@@ -61,3 +61,8 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
 - Noise: run r uses numpy default_rng(42+r) to pick round(rate x 279) development labels to flip
   (no replacement, both classes); XGBoost seed stays 42; hold-out labels are never changed.
   At 0% all 10 runs are identical, so SD is 0.
+
+## Phase 7: reproducibility
+- `run_all.py` runs each phase as a separate Python process. Two full runs from scratch
+  gave byte-identical tables and thresholds on Linux/CPU. Windows may differ in the last digits
+  (TensorFlow and XGBoost floating point), not in conclusions.
