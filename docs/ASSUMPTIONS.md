@@ -66,3 +66,11 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
 - `run_all.py` runs each phase as a separate Python process. Two full runs from scratch
   gave byte-identical tables and thresholds on Linux/CPU. Windows may differ in the last digits
   (TensorFlow and XGBoost floating point), not in conclusions.
+
+## Phase 8: app
+- Key features shown directly: HE4, CA125, CEA, AFP, CA19-9, NEU, Age, Menopause; the other 40
+  in an expander. An empty box = missing (NaN), which XGBoost handles natively.
+- Uploaded CSV: exactly one row; columns must be feature names (SUBJECT_ID/TYPE/y ignored);
+  missing columns become blank.
+- `?patient=<SUBJECT_ID>` in the URL preselects a hold-out patient (for demos).
+- The hold-out patient's recorded label is shown under the result, for demo checking only.
