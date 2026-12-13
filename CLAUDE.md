@@ -34,7 +34,7 @@ docs/            paper.pdf, ASSUMPTIONS.md, comparison.md
 data/raw/        original dataset (read-only)
 data/processed/  clean.csv, split.json
 src/             config.py data.py models.py evaluate.py explain.py
-                 uncertainty.py audit.py predict.py
+                 uncertainty.py audit.py predict.py device.py
 app/app.py
 hardware/esp32_display/esp32_display.ino
 models/  results/tables/  results/figures/  tests/
@@ -95,7 +95,17 @@ run_all.py  requirements.txt  README.md
   clean hold-out labels. Report AUC and accuracy, mean ± SD.
 
 ## Serial protocol and hardware
-- 115200 baud, one line: `LABEL,p,s\n`, LABEL in LOW | HIGH | DEFER. ESP32 replies `OK`.
+- 115200 baud, one line: `LABEL,p,s\n`, LABEL in LOW | HIGH | DEFER, 0 <= p <= 1, 0 <= s <= 0.5,
+  p and s with 3 decimals.
+- The device replies `STATE,label,r,g,b\n` with the LED values (0-255) it actually set after
+  updating the OLED and LED. A malformed line gets `ERR,reason\n` and the device keeps its
+  previous state. The app draws its device panel only from the STATE reply.
+- LED values: LOW 0,255,0 (green); HIGH 255,0,0 (red); DEFER 255,120,0 (amber, PWM).
+- OLED (text size 1 = 6x8 px, size 2 = 12x16 px), exact layout in `src/device.py` `oled_layout()`:
+  (0,0) s1 "OVARIAN RISK DEMO"; (0,12) s2 LABEL; (0,32) s1 "p=0.000 s=0.000";
+  (0,44) s1 "Low risk" | "High risk" | "Further evaluation"; (0,56) s1 "Not a diagnosis".
+- `src/device.py` has one interface: connect(), send(label, p, s), read_state(). VirtualDevice
+  (no hardware) now; SerialDevice (pyserial) in Phase 10 without changing the app.
 - ESP32 DevKit, SSD1306 128x64 I2C (0x3C): VCC 3V3, GND, SDA 21, SCL 22.
 - Common-cathode RGB LED: R 25, G 26, B 27, each through 220 ohm; cathode to GND.
 - LOW green, HIGH red, DEFER amber. The ESP32 only displays; it does not detect anything.

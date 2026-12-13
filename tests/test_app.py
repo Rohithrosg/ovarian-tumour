@@ -57,3 +57,21 @@ def test_editing_a_value_changes_prediction():
     at.number_input(key="s184_HE4").set_value(900.0).run()
     assert not at.exception
     assert at.session_state["last_result"]["p"] > p0
+
+
+def test_device_panel_follows_state_reply():
+    at = run_for(2)                                   # HIGH
+    assert "Virtual device" in [h.value for h in at.subheader]
+    assert at.session_state["device_state"] is None   # not connected yet
+    at.button[0].click().run()                        # Connect
+    st_ = at.session_state["device_state"]
+    assert (st_.label, st_.r, st_.g, st_.b) == ("HIGH", 255, 0, 0)
+    log = at.code[-1].value
+    assert "TX  HIGH,0.998,0.001" in log and "RX  STATE,HIGH,255,0,0" in log
+    # new prediction -> device updated again
+    sel = at.selectbox[0]
+    sel.select([o for o in sel.options if o.startswith("SUBJECT_ID 3 ")][0]).run()
+    st_ = at.session_state["device_state"]
+    assert (st_.label, st_.r, st_.g, st_.b) == ("DEFER", 255, 120, 0)
+    at.button[1].click().run()                        # Disconnect
+    assert at.session_state["device_state"] is None

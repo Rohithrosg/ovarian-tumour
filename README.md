@@ -1,0 +1,76 @@
+# Ovarian tumour classification (benign vs malignant)
+
+**Research prototype. Not a medical diagnosis.**
+
+Reimplementation of "Explainable and Uncertainty-Aware Machine Learning for Ovarian Tumour
+Classification from Clinical Data" on the Lu et al. public dataset (349 patients, 48 features),
+plus two demo extensions that are not in the paper: a Streamlit app and a result display device
+(virtual for now, ESP32 later).
+
+## Setup (Windows 11, PowerShell)
+```powershell
+cd ovarian-tumour
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+Put "Supplementary data 1.xlsx" (Mendeley dataset th7fztbrv9, version 11) in `data\raw\`.
+(Linux/macOS: `python3.12 -m venv .venv; source .venv/bin/activate`.)
+
+## Run
+| What | Command | Time |
+|---|---|---|
+| Everything from raw data (all tables, figures, models) | `python run_all.py` | ~3-4 min |
+| All tests (data, decision rule, device, app) | `python -m pytest -q` | ~15 s |
+| Web app with the virtual device panel | `streamlit run app/app.py` | opens http://localhost:8501 |
+| One patient from the command line | `python -m src.predict` | |
+| Single phases | `python -m src.data`, `src.evaluate`, `src.explain`, `src.uncertainty`, `src.audit` | |
+
+Run `run_all.py` once before the app or the app tests (they need `models/`).
+`http://localhost:8501/?patient=3` opens a hold-out patient directly.
+
+## Results (hold-out, 70 patients)
+XGBoost accuracy 0.914, AUC 0.970. Ensemble defers 6/70 ("Further Medical Evaluation Required").
+Full numbers and the paper comparison: `docs/comparison.md`. Choices not fixed by the paper:
+`docs/ASSUMPTIONS.md`.
+
+## Virtual device
+`src/device.py` defines one interface (`connect()`, `send(label, p, s)`, `read_state()`).
+`VirtualDevice` emulates the ESP32 firmware with the same serial protocol as CLAUDE.md:
+the app sends `LABEL,p,s\n`, the device replies `STATE,label,r,g,b\n` (or `ERR,reason\n`).
+The "Virtual device" panel (OLED 128x64 text, RGB LED, GPIO 25/26/27, serial log) is drawn
+only from the STATE reply, and updates after every prediction while connected.
+
+## 3-minute demo script
+1. **(0:00) Open** `streamlit run app/app.py`. Point to the red banner: research prototype,
+   not a diagnosis. Say: 48 routine blood and tumour-marker values, trained on 279 patients,
+   tested once on 70 patients it never saw.
+2. **(0:25) LOW case.** Pick `SUBJECT_ID 184 (recorded benign)`. Green "LOW risk", p 0.024.
+   Click **Connect** in the Virtual device panel: serial log shows
+   `TX LOW,0.024,0.024` then `RX STATE,LOW,0,255,0`; LED green, OLED shows "LOW".
+3. **(0:55) HIGH case.** Pick `SUBJECT_ID 2`. Red "HIGH risk", p 0.998. Panel updates by
+   itself: `STATE,HIGH,255,0,0`, red LED, GPIO 25 at 255. Show the SHAP waterfall: HE4 934
+   and CA125 2444 push towards malignant.
+4. **(1:30) Deferred case.** Pick `SUBJECT_ID 3`. Amber "Further Medical Evaluation Required":
+   the 25 models disagree (s 0.278 > s_max 0.194). Point to the note that the single XGBoost
+   model would have said malignant. Device shows amber (R 255, G 120 PWM).
+5. **(2:05) Missing data.** Open `SUBJECT_ID 339` (NEU blank): warning that missing NEU pushes
+   towards benign. Explain this is a data-collection artefact, not biology.
+6. **(2:30) Edit a value.** On patient 184 type HE4 = 900 and watch p rise and the device follow.
+7. **(2:50) Close.** Click **Disconnect**: panel goes dark. Repeat: not a diagnosis.
+
+## Limitations
+- Small single-centre dataset (349 patients); the 70-patient hold-out gives wide confidence
+  intervals (about ±0.07 accuracy). No external validation.
+- Missingness is informative in this data: tumour markers are missing only in malignant
+  patients, NEU mostly in benign. The model uses this pattern; it would not transfer to a
+  setting where tests are ordered differently.
+- SHAP shows associations learned by one XGBoost model, not causes, and explains the single
+  model, not the 25-model ensemble.
+- The paper PDF was not available while building this; the method follows CLAUDE.md.
+- Results are reproducible bit-for-bit on the same machine; other OS or library versions may
+  change the last digits.
+- The virtual device is a software model of the firmware. It cannot show physical faults
+  (broken LED, loose wire, wrong resistor, OLED address). When the ESP32 arrives (Phase 10),
+  the panel will mirror the real board's STATE reply, but still look at the board itself.
+- Not a medical device. Not for clinical use.

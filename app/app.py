@@ -17,6 +17,7 @@ import streamlit as st
 
 from src import config as C
 from src.data import load_split
+from src.device import OLED_H, OLED_W, DeviceError, VirtualDevice
 from src.predict import features, predict
 from src.uncertainty import DEFER, HIGH, LOW
 
@@ -82,7 +83,7 @@ def show_result(r):
     c1, c2, c3 = st.columns(3)
     c1.metric("p (ensemble mean, malignant)", f"{r['p']:.3f}")
     c2.metric("s (ensemble SD)", f"{r['s']:.3f}")
-    c3.metric("Thresholds", f"tau {r['tau']:.2f} / s_max {r['s_max']:.3f}")
+    c3.metric("tau / s_max", f"{r['tau']:.2f} / {r['s_max']:.3f}")
     reasons = []
     if max(r["p"], 1 - r["p"]) < r["tau"]:
         reasons.append(f"max(p, 1-p) = {max(r['p'], 1 - r['p']):.3f} < tau")
@@ -103,6 +104,81 @@ def show_result(r):
     st.pyplot(waterfall_figure(r), clear_figure=True)
     st.caption(f"Single XGBoost p = {r['xgb_p']:.3f}. Missing features: "
                f"{', '.join(r['missing']) or 'none'}.")
+
+
+def get_device():
+    if "device" not in st.session_state:
+        st.session_state["device"] = VirtualDevice()
+        st.session_state["last_sent"] = None
+    return st.session_state["device"]
+
+
+def oled_svg(state, scale=3):
+    """Draw the 128x64 OLED from the device state (blank if none)."""
+    w, h = OLED_W * scale, OLED_H * scale
+    parts = [f"<svg width='{w}' height='{h}' viewBox='0 0 {OLED_W} {OLED_H}' "
+             f"xmlns='http://www.w3.org/2000/svg' style='background:#000;border:6px solid #1a1a2e;"
+             f"border-radius:4px'>", f"<rect width='{OLED_W}' height='{OLED_H}' fill='#000'/>"]
+    if state is not None:
+        for x, y, size, text in state.oled:
+            parts.append(
+                f"<text x='{x}' y='{y + 7 * size}' font-family='monospace' font-size='{8 * size}' "
+                f"fill='#e8f4ff' textLength='{len(text) * 6 * size}' lengthAdjust='spacingAndGlyphs'>"
+                f"{text}</text>")
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def led_svg(state):
+    r, g, b = (state.r, state.g, state.b) if state else (40, 40, 40)
+    glow = f"filter: drop-shadow(0 0 14px rgb({r},{g},{b}));" if state else ""
+    return (f"<svg width='70' height='70' style='{glow}'><circle cx='35' cy='35' r='26' "
+            f"fill='rgb({r},{g},{b})' stroke='#444' stroke-width='3'/></svg>")
+
+
+def device_panel(result):
+    dev = get_device()
+    st.subheader("Virtual device")
+    st.caption("No hardware. A software ESP32 stand-in using the same serial protocol. "
+               "Everything below is drawn from the device's STATE reply.")
+    c1, c2 = st.columns(2)
+    if c1.button("Connect", disabled=dev.connected, use_container_width=True):
+        dev.connect()
+        st.session_state["last_sent"] = None
+    if c2.button("Disconnect", disabled=not dev.connected, use_container_width=True):
+        dev.disconnect()
+        st.session_state["last_sent"] = None
+
+    if dev.connected:
+        msg = (result["device_label"], round(result["p"], 3), round(result["s"], 3))
+        if msg != st.session_state["last_sent"]:
+            try:
+                dev.send(*msg)
+            except DeviceError as e:
+                st.error(f"Device error: {e}")
+            st.session_state["last_sent"] = msg
+
+    state = dev.read_state()
+    st.markdown(f"**Status:** {'Connected (virtual)' if dev.connected else 'Disconnected'}")
+    st.markdown("**OLED 128x64**", help="Exact text the board shows")
+    st.markdown(oled_svg(state), unsafe_allow_html=True)
+    l1, l2 = st.columns([1, 3])
+    with l1:
+        st.markdown("**RGB LED**")
+        st.markdown(led_svg(state), unsafe_allow_html=True)
+    with l2:
+        st.markdown("**GPIO**")
+        if state:
+            rows = [{"GPIO": pin, "LED": v["colour"], "duty": v["duty"], "level": v["level"],
+                     "avg V": v["volts"]} for pin, v in state.gpio.items()]
+        else:
+            rows = [{"GPIO": pin, "LED": c, "duty": 0, "level": "LOW", "avg V": 0.0}
+                    for pin, c in ((25, "R"), (26, "G"), (27, "B"))]
+        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+    st.markdown("**Serial log** (TX = app to device, RX = device to app)")
+    lines = [f"{e.time} {e.direction}  {e.text}" for e in dev.log[-20:]]
+    st.code("\n".join(lines) or "(empty)", language=None)
+    st.session_state["device_state"] = state
 
 
 def main():
@@ -142,9 +218,13 @@ def main():
     st.divider()
     result = predict(vals)
     st.session_state["last_result"] = result
-    show_result(result)
-    if recorded:
-        st.caption(f"Recorded label for this hold-out patient: {recorded}.")
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        show_result(result)
+        if recorded:
+            st.caption(f"Recorded label for this hold-out patient: {recorded}.")
+    with right:
+        device_panel(result)
     st.error(C.DISCLAIMER)
     return result
 

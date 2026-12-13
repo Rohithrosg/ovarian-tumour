@@ -74,3 +74,18 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
   missing columns become blank.
 - `?patient=<SUBJECT_ID>` in the URL preselects a hold-out patient (for demos).
 - The hold-out patient's recorded label is shown under the result, for demo checking only.
+
+## Phase 9: virtual device
+- Reply protocol changed from `OK` to `STATE,label,r,g,b\n`; malformed lines get `ERR,reason\n`
+  and the device keeps its previous state. CLAUDE.md updated.
+- Accepted request: exactly 3 comma fields, label exactly LOW/HIGH/DEFER (case-sensitive),
+  finite p in [0,1], finite s in [0,0.5] (the largest possible SD of values in [0,1]),
+  line ends with `\n` (a `\r` before it is ignored), at most 64 characters.
+- LED: LOW (0,255,0), HIGH (255,0,0), DEFER amber (255,120,0) via PWM on a common-cathode LED,
+  so GPIO "state" is shown as duty 0-255 and average voltage 3.3 x duty/255.
+- OLED text layout fixed in `oled_layout()` (see CLAUDE.md); max 21 chars at size 1.
+- The STATE reply has no p or s, so the OLED panel uses the p and s of the line the device
+  just accepted with that STATE (the same values the firmware drew). If the reply is ERR or
+  missing, the panel keeps the last confirmed state; it never uses the model result directly.
+- The app sends a new line only when (label, p, s) rounded to 3 decimals changes, and once
+  on every Connect.
