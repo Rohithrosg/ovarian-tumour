@@ -75,3 +75,21 @@ def test_device_panel_follows_state_reply():
     assert (st_.label, st_.r, st_.g, st_.b) == ("DEFER", 255, 120, 0)
     at.button[1].click().run()                        # Disconnect
     assert at.session_state["device_state"] is None
+
+
+def test_patient_report_text():
+    at = run_for(3)
+    rep = at.session_state["last_report"]
+    assert "FINAL RESULT: FURTHER MEDICAL EVALUATION REQUIRED" in rep
+    assert "Research prototype. Not a medical diagnosis." in rep
+    assert "HE4" in rep and "33.0%" in rep
+
+
+def test_performance_tab_renders():
+    at = AppTest.from_file(APP, default_timeout=180).run()
+    assert not at.exception
+    texts = " ".join(c.value for c in at.caption)
+    assert "TP 28, FN 6, FP 1, TN 35" in texts          # ensemble on hold-out
+    at.radio(key="perf_model").set_value("XGBoost").run()
+    texts = " ".join(c.value for c in at.caption)
+    assert "TP 29, FN 5, FP 1, TN 35" in texts          # matches table3

@@ -34,6 +34,12 @@ XGBoost accuracy 0.914, AUC 0.970. Ensemble defers 6/70 ("Further Medical Evalua
 Full numbers and the paper comparison: `docs/comparison.md`. Choices not fixed by the paper:
 `docs/ASSUMPTIONS.md`.
 
+## App views
+- **Patient prediction:** inputs, decision banner, p and s, SHAP waterfall, a text patient
+  report (download as .txt) and the Virtual device panel.
+- **Model performance:** hold-out confusion matrix and classification report per model,
+  accuracy graph (CV and hold-out with CIs), ROC curves, risk-coverage table.
+
 ## Virtual device
 `src/device.py` defines one interface (`connect()`, `send(label, p, s)`, `read_state()`).
 `VirtualDevice` emulates the ESP32 firmware with the same serial protocol as CLAUDE.md:
@@ -57,7 +63,9 @@ only from the STATE reply, and updates after every prediction while connected.
 5. **(2:05) Missing data.** Open `SUBJECT_ID 339` (NEU blank): warning that missing NEU pushes
    towards benign. Explain this is a data-collection artefact, not biology.
 6. **(2:30) Edit a value.** On patient 184 type HE4 = 900 and watch p rise and the device follow.
-7. **(2:50) Close.** Click **Disconnect**: panel goes dark. Repeat: not a diagnosis.
+7. **(2:40) Model performance tab.** Confusion matrix (ensemble TP 28, FN 6, FP 1, TN 35),
+   classification report and accuracy graph, all on the 70 real hold-out patients.
+8. **(2:55) Close.** Click **Disconnect**: panel goes dark. Repeat: not a diagnosis.
 
 ## Limitations
 - Small single-centre dataset (349 patients); the 70-patient hold-out gives wide confidence

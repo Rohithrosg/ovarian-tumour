@@ -181,13 +181,142 @@ def device_panel(result):
     st.session_state["device_state"] = state
 
 
-def main():
-    st.title("Ovarian tumour risk: benign vs malignant")
-    st.error(C.DISCLAIMER)
+def patient_report(result, vals, recorded=None, patient_name="Entered patient") -> str:
+    """Plain-text report in the style of a printed system output."""
+    def v(f):
+        x = vals.get(f)
+        return "blank (missing)" if x is None or (isinstance(x, float) and np.isnan(x)) else f"{x:g}"
+    line = "=" * 50
+    out = [line, "OVARIAN TUMOUR RISK REPORT (research prototype)", line, "",
+           f"PATIENT: {patient_name}", "-" * 50]
+    out += [f"{f:<10} {v(f)}" for f in KEY_FEATURES]
+    out += ["", "MODEL ANALYSIS", "-" * 50,
+            f"Malignancy probability (ensemble mean p): {result['p'] * 100:.1f}%",
+            f"Model disagreement (ensemble SD s):       {result['s']:.3f}",
+            f"Thresholds: tau {result['tau']:.2f}, s_max {result['s_max']:.3f}",
+            f"Single XGBoost probability:               {result['xgb_p'] * 100:.1f}%",
+            f"Missing features: {', '.join(result['missing']) or 'none'}", "",
+            f"FINAL RESULT: {result['decision'].upper()}"]
+    if recorded:
+        out.append(f"(Recorded label in dataset: {recorded})")
+    out += ["", C.DISCLAIMER, line]
+    return "\n".join(out)
 
+
+@st.cache_data
+def holdout_tables():
+    preds = pd.read_csv(C.TABLES_DIR / "holdout_predictions.csv")
+    t3 = pd.read_csv(C.TABLES_DIR / "table3_holdout.csv")
+    t2 = pd.read_csv(C.TABLES_DIR / "table2_cv.csv")
+    ens = pd.read_csv(C.TABLES_DIR / "holdout_ensemble.csv")
+    rc = pd.read_csv(C.TABLES_DIR / "table4_risk_coverage.csv")
+    return preds, t3, t2, ens, rc
+
+
+def confusion_figure(cm, title):
+    fig, ax = plt.subplots(figsize=(3.6, 3.2))
+    ax.imshow(cm, cmap="Blues")
+    for (r, c), n in np.ndenumerate(cm):
+        ax.text(c, r, str(n), ha="center", va="center", fontsize=18,
+                color="white" if n > cm.max() / 2 else "black")
+    ax.set_xticks([0, 1], ["Benign", "Malignant"])
+    ax.set_yticks([0, 1], ["Benign", "Malignant"])
+    ax.set_xlabel("Predicted")
+    ax.set_ylabel("Actual (recorded)")
+    ax.set_title(title, fontsize=10)
+    fig.text(0.5, 0.005, C.DISCLAIMER, ha="center", fontsize=7, color="gray")
+    fig.tight_layout(rect=(0, 0.03, 1, 1))
+    return fig
+
+
+def class_report(y, pred) -> pd.DataFrame:
+    from sklearn.metrics import precision_recall_fscore_support
+    pr, rc, f1, sup = precision_recall_fscore_support(y, pred, labels=[0, 1], zero_division=0,
+                                                     average=None)
+    df = pd.DataFrame({"class": ["Benign", "Malignant"], "precision": pr, "recall": rc,
+                       "f1-score": f1, "support": sup})
+    acc = (np.asarray(y) == np.asarray(pred)).mean()
+    df = df.round(3).astype(object)
+    df.loc[len(df)] = ["accuracy", "", "", round(acc, 3), len(y)]
+    return df
+
+
+def accuracy_figure(t2, t3):
+    models = list(t3["model"])
+    x = np.arange(len(models))
+    fig, ax = plt.subplots(figsize=(7, 4))
+    cv = t2.set_index("model").loc[models]
+    ax.bar(x - 0.2, cv["accuracy_mean"], 0.4, yerr=cv["accuracy_sd"], capsize=4,
+           label="5x5 CV accuracy (279 dev., mean ± SD)", color="#90caf9")
+    ho = t3.set_index("model").loc[models]
+    err = np.vstack([ho["accuracy"] - ho["accuracy_lo"], ho["accuracy_hi"] - ho["accuracy"]])
+    ax.bar(x + 0.2, ho["accuracy"], 0.4, yerr=err, capsize=4,
+           label="Hold-out accuracy (70, 95% CI)", color="#1565c0")
+    for xi, v in zip(x + 0.2, ho["accuracy"]):
+        ax.text(xi, 0.52, f"{v:.3f}", ha="center", color="white", fontsize=9)
+    ax.set_xticks(x, models)
+    ax.set_ylim(0.5, 1.12)
+    ax.set_ylabel("Accuracy")
+    ax.set_title("Model accuracy on real patient data")
+    ax.legend(loc="upper center", ncol=2, fontsize=8, frameon=False)
+    fig.text(0.5, 0.005, C.DISCLAIMER, ha="center", fontsize=7, color="gray")
+    fig.tight_layout(rect=(0, 0.03, 1, 1))
+    return fig
+
+
+def performance_tab():
+    st.subheader("How well the models do on patients they never saw")
+    st.caption("Real data: Lu et al. public dataset, 349 patients. Models trained on 279, "
+               "tested once on the 70 hold-out patients. No synthetic data.")
+    try:
+        preds, t3, t2, ens, rc = holdout_tables()
+    except FileNotFoundError:
+        st.warning("Results not found. Run `python run_all.py` first.")
+        return
+    choice = st.radio("Model", ["Ensemble (used for the decision)", "XGBoost", "RF", "SVM", "DNN"],
+                      horizontal=True, key="perf_model")
+    if choice.startswith("Ensemble"):
+        y, p = ens["y"].to_numpy(), ens["p"].to_numpy()
+    else:
+        y, p = preds["y"].to_numpy(), preds[choice].to_numpy()
+    pred = (p >= 0.5).astype(int)
+    from sklearn.metrics import confusion_matrix
+    cm = confusion_matrix(y, pred, labels=[0, 1])
+    c1, c2 = st.columns([1, 1], gap="large")
+    with c1:
+        st.markdown("**Confusion matrix (hold-out, threshold 0.5)**")
+        st.pyplot(confusion_figure(cm, f"{choice.split(' (')[0]}, n = 70"), clear_figure=True)
+    with c2:
+        st.markdown("**Classification report**")
+        st.dataframe(class_report(y, pred), hide_index=True, use_container_width=True)
+        tn, fp, fn, tp = cm.ravel()
+        st.caption(f"TP {tp}, FN {fn}, FP {fp}, TN {tn}. Malignant = positive.")
+        if choice.startswith("Ensemble"):
+            n_def = int((ens["decision"] == "Further Medical Evaluation Required").sum())
+            st.info(f"With the uncertainty rule, {n_def} of 70 patients get "
+                    f"'Further Medical Evaluation Required' instead of a label.")
+    st.markdown("**Accuracy graph**")
+    st.pyplot(accuracy_figure(t2, t3), clear_figure=True)
+    r1, r2 = st.columns(2, gap="large")
+    with r1:
+        st.markdown("**ROC curves (hold-out)**")
+        roc = C.FIGURES_DIR / "fig2_roc.png"
+        if roc.exists():
+            st.image(str(roc), use_container_width=True)
+    with r2:
+        st.markdown("**Risk-coverage (ensemble, hold-out)**")
+        show = rc[["tau", "retained", "deferred", "accuracy_retained"]].rename(
+            columns={"accuracy_retained": "accuracy on kept"}).round(3)
+        st.dataframe(show, hide_index=True, use_container_width=True)
+        st.caption("Higher tau defers more patients and makes fewer mistakes on the rest.")
+    st.markdown("**Training-curve note:** the notebook's per-epoch accuracy plot is not shown; "
+                "the hold-out and cross-validation results above are the honest measure.")
+
+
+def prediction_tab():
     samples = holdout_samples()
     source = st.radio("Input", ["Hold-out sample patient", "Upload one-row CSV"], horizontal=True)
-    base, key, recorded = {}, "none", None
+    base, key, recorded, name = {}, "none", None, "Uploaded patient"
     if source == "Hold-out sample patient":
         labels = [f"SUBJECT_ID {i} (recorded {r})" for i, r in
                   zip(samples[C.ID_COL], samples["recorded"])]
@@ -198,19 +327,20 @@ def main():
         row = samples.iloc[labels.index(pick)]
         base = row[features()].to_dict()
         key, recorded = f"s{row[C.ID_COL]}", row["recorded"]
+        name = f"hold-out SUBJECT_ID {row[C.ID_COL]}"
     else:
         up = st.file_uploader("CSV with one patient row and feature columns", type="csv")
         if up is None:
-            st.stop()
+            return None
         df = pd.read_csv(up)
         if len(df) != 1:
             st.error(f"The CSV must have exactly one row; it has {len(df)}.")
-            st.stop()
+            return None
         unknown = [c for c in df.columns if c not in features() and c not in
                    (C.ID_COL, C.RAW_LABEL_COL, C.LABEL_COL)]
         if unknown:
             st.error(f"Unknown columns: {unknown}")
-            st.stop()
+            return None
         base = df.iloc[0].to_dict()
         key = f"u{abs(hash(up.name + str(up.size)))}"
 
@@ -223,8 +353,25 @@ def main():
         show_result(result)
         if recorded:
             st.caption(f"Recorded label for this hold-out patient: {recorded}.")
+        report = patient_report(result, vals, recorded, name)
+        st.session_state["last_report"] = report
+        with st.expander("Patient report (text)", expanded=True):
+            st.text(report)
+            st.download_button("Download report (.txt)", report,
+                               file_name="ovarian_risk_report.txt", mime="text/plain")
     with right:
         device_panel(result)
+    return result
+
+
+def main():
+    st.title("Ovarian tumour risk: benign vs malignant")
+    st.error(C.DISCLAIMER)
+    tab1, tab2 = st.tabs(["Patient prediction", "Model performance"])
+    with tab1:
+        result = prediction_tab()
+    with tab2:
+        performance_tab()
     st.error(C.DISCLAIMER)
     return result
 
