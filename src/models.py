@@ -86,3 +86,31 @@ def make_model(name: str, seed: int = SEED):
                              subsample=0.8, colsample_bytree=0.8, random_state=seed,
                              eval_metric="logloss", n_jobs=1)
     raise ValueError(name)
+
+
+def save_model(model, name, path=None):
+    """Save a fitted model to models/. The Keras network is stored as .keras next to the rest."""
+    import joblib
+    from src.config import MODELS_DIR
+    d = path or MODELS_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    if name == "DNN":
+        net = model.named_steps["clf"].model_
+        net.save(d / "dnn_net.keras")
+        model.named_steps["clf"].model_ = None
+        joblib.dump(model, d / "dnn_pipeline.joblib")
+        model.named_steps["clf"].model_ = net
+    else:
+        joblib.dump(model, d / f"{name.lower()}.joblib")
+
+
+def load_model(name, path=None):
+    import joblib
+    from src.config import MODELS_DIR
+    d = path or MODELS_DIR
+    if name == "DNN":
+        import tensorflow as tf
+        model = joblib.load(d / "dnn_pipeline.joblib")
+        model.named_steps["clf"].model_ = tf.keras.models.load_model(d / "dnn_net.keras")
+        return model
+    return joblib.load(d / f"{name.lower()}.joblib")

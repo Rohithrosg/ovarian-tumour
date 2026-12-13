@@ -25,3 +25,9 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
 - RF: `n_jobs=-1`, random_state 42.
 - CV SD is the sample SD (ddof=1) over the 25 folds. Precision uses zero_division=0.
 - The same 25 CV splits (RepeatedStratifiedKFold, random_state 42) are used for every model.
+
+## Phase 3: hold-out
+- Bootstrap: numpy default_rng(42), 2000 resamples of the 70 patients with replacement,
+  2.5th and 97.5th percentiles. A resample with one class gives NaN AUC and is ignored (nanpercentile).
+- Models saved with joblib; the Keras network is saved separately as `models/dnn_net.keras`.
+- Hold-out probabilities saved to `results/tables/holdout_predictions.csv`.
