@@ -39,3 +39,14 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
   lowest SUBJECT_ID (a neutral rule, not chosen for looks). Result: SUBJECT_ID 2.
 - NEU ablation uses XGBoost only, same 25 CV splits, development set only.
 - NEU missing rate is computed on all 349 patients (no model fitting involved).
+
+## Phase 5: uncertainty
+- Bootstrap resample for model m: numpy default_rng(42+m), n draws with replacement;
+  XGBoost random_state = 42+m. Same XGBoost settings as Phase 2.
+- OOF: StratifiedKFold(5, shuffle=True, random_state=42) on the development set; each fold
+  trains its own 25-model ensemble (seeds 42..66).
+- s_max: numpy percentile, linear interpolation, 90th percentile of OOF s.
+- "Retained" for choosing tau means NOT deferred by the full rule (both conditions).
+- Boundaries: max(p,1-p) == tau is retained; s == s_max is retained; p == 0.5 is HIGH.
+- Ensemble hold-out metrics are reported on all 70 at p >= 0.5 and separately on retained cases.
+- `predict.py` returns SHAP from the single XGBoost model (Phase 3), not from the ensemble.
