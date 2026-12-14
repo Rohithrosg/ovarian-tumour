@@ -150,7 +150,7 @@ def show_result(r):
 
 
 def explain_view(r):
-    st.pyplot(waterfall_figure(r), clear_figure=True, width="stretch", dpi=180)
+    st.pyplot(waterfall_figure(r), clear_figure=True, width=540)
     st.caption(f"Red bars push towards malignant, blue towards benign. Single XGBoost "
                f"p = {r['xgb_p']:.3f}. Missing: {', '.join(r['missing']) or 'none'}.")
 
@@ -352,7 +352,7 @@ def performance_tab():
         c1, c2 = st.columns([1, 1.25], gap="large")
         with c1:
             st.pyplot(confusion_figure(cm, f"{choice.split(' (')[0]}, hold-out n = 70"),
-                      clear_figure=True, width=380, dpi=220)
+                      clear_figure=True, width=330)
         with c2:
             st.markdown("<div class='mini-title'>Classification report</div>",
                         unsafe_allow_html=True)
@@ -364,7 +364,7 @@ def performance_tab():
                 st.info(f"With the uncertainty rule, {n_def} of 70 patients get "
                         f"'Further Medical Evaluation Required' instead of a label.")
     with tab_acc:
-        st.pyplot(accuracy_figure(t2, t3), clear_figure=True, width=760, dpi=200)
+        st.pyplot(accuracy_figure(t2, t3), clear_figure=True, width=760)
     with tab_roc:
         r1, r2 = st.columns([1, 1.1], gap="large")
         with r1:
@@ -435,7 +435,7 @@ def prediction_tab():
         with td:
             device_panel(result)
         with tp:
-            with st.container(height=330, border=False):
+            with st.container(height=280, border=False):
                 st.text(report)
             st.download_button("Download report (.txt)", report,
                                file_name="ovarian_risk_report.txt", mime="text/plain")
@@ -542,41 +542,39 @@ def page_patients():
 
 def patients_list(store, feats):
     patients = store.list_patients()
-    top_l, top_m, top_r = st.columns([3.2, 1.3, 1], vertical_alignment="bottom")
-    top_m.download_button("⬇ Upload template", template_csv(feats),
-                          file_name="patient_upload_template.csv", mime="text/csv",
-                          key="tmpl_dl", width="stretch")
-    with top_r:
-        if st.button("＋ New patient", type="primary", width="stretch", key="new_patient_btn"):
-            new_patient_dialog()
-    with top_l:
-        st.markdown(f"<div class='section-title'>All patients "
-                    f"<span class='count'>{len(patients)}</span></div>", unsafe_allow_html=True)
+    if patients:
+        n_rec = sum(p.get("records", 0) for p in patients)
+        n_high = sum(p.get("last_result") == HIGH for p in patients)
+        n_defer = sum(p.get("last_result") == DEFER for p in patients)
+        k = st.columns(4)
+        kpi(k[0], "Patients", len(patients))
+        kpi(k[1], "Test records", n_rec)
+        kpi(k[2], "Latest: high risk", n_high, "high")
+        kpi(k[3], "Latest: further evaluation", n_defer, "defer")
+
+    f1, f2, f3, f4, f5 = st.columns([3, 1.3, 1.3, 1.25, 1.15], vertical_alignment="bottom")
+    q, day, order = "", "All dates", "Newest first"
+    if patients:
+        q = f1.text_input("Search", key="pt_search", placeholder="🔍  Search by name, code or ID",
+                          label_visibility="collapsed").strip().lower()
+        days = sorted({_date(p.get("created", ""), "%Y-%m-%d") for p in patients}, reverse=True)
+        day = f2.selectbox("Date", ["All dates"] + days, key="pt_day",
+                           format_func=lambda d: d if d == "All dates" else _date(d),
+                           label_visibility="collapsed")
+        order = f3.selectbox("Sort", ["Newest first", "Oldest first", "Name A-Z",
+                                      "Last activity"], key="pt_sort",
+                             label_visibility="collapsed")
+    f4.download_button("⬇  Upload template", template_csv(feats),
+                       file_name="patient_upload_template.csv", mime="text/csv",
+                       key="tmpl_dl", width="stretch")
+    if f5.button("＋  New patient", type="primary", width="stretch", key="new_patient_btn"):
+        new_patient_dialog()
 
     if not patients:
         st.markdown("<div class='empty'><b>No patients yet</b><br>Click <b>＋ New patient</b> to "
                     "create the first one, then upload a CSV or Excel file of test results."
                     "</div>", unsafe_allow_html=True)
         return
-
-    n_rec = sum(p.get("records", 0) for p in patients)
-    n_high = sum(p.get("last_result") == HIGH for p in patients)
-    n_defer = sum(p.get("last_result") == DEFER for p in patients)
-    k = st.columns(4)
-    kpi(k[0], "Patients", len(patients))
-    kpi(k[1], "Test records", n_rec)
-    kpi(k[2], "Latest: high risk", n_high, "high")
-    kpi(k[3], "Latest: further evaluation", n_defer, "defer")
-
-    f1, f2, f3 = st.columns([3, 1.4, 1.4])
-    q = f1.text_input("Search", key="pt_search", placeholder="Search by name, code or ID",
-                      label_visibility="collapsed").strip().lower()
-    days = sorted({_date(p.get("created", ""), "%Y-%m-%d") for p in patients}, reverse=True)
-    day = f2.selectbox("Date", ["All dates"] + days, key="pt_day",
-                       format_func=lambda d: d if d == "All dates" else _date(d),
-                       label_visibility="collapsed")
-    order = f3.selectbox("Sort", ["Newest first", "Oldest first", "Name A-Z", "Last activity"],
-                         key="pt_sort", label_visibility="collapsed")
     if st.session_state.get("pt_sig") != (q, day, order):
         st.session_state["pt_sig"] = (q, day, order)
         st.session_state["pt_page"] = 1
@@ -596,7 +594,7 @@ def patients_list(store, feats):
 
     st.markdown("<div class='prow phead'><span>Patient</span><span>Created</span>"
                 "<span>Records</span><span>Last upload</span><span>Latest result</span>"
-                "<span></span></div>", unsafe_allow_html=True)
+                "<span class='go'>Action</span></div>", unsafe_allow_html=True)
 
     def row(p):
         with st.container(key=f"ptrow_{p['id']}"):
@@ -813,13 +811,18 @@ html { font-size: 14px; }
 [data-testid="stSidebar"][data-collapsed="false"] { min-width: 210px !important;
   max-width: 210px !important; }
 [data-testid="stSidebarContent"] { padding-top: .4rem; }
-[data-testid="stVerticalBlock"] { gap: .6rem; }
+[data-testid="stVerticalBlock"] { gap: .75rem; }
+.block-container [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
 [data-testid="stMarkdownContainer"] p { margin-bottom: .2rem; }
+.stApp:has([data-testid="stSidebar"][data-collapsed="true"]) .block-container {
+  padding-top: 3.4rem; }
 .stTextInput input, .stNumberInput input, [data-baseweb="select"] > div {
   min-height: 2.1rem; padding-top: .2rem; padding-bottom: .2rem; font-size: .92rem; }
 [data-testid="stWidgetLabel"] p { font-size: .8rem !important; color: #4b5563; }
-.stButton button, .stDownloadButton button { min-height: 2.1rem; padding: .15rem .8rem;
+.stButton button, .stDownloadButton button { min-height: 2.45rem; padding: .15rem .8rem;
   font-size: .9rem; }
+[data-testid="stNumberInputStepUp"], [data-testid="stNumberInputStepDown"] { display: none; }
+[data-testid="stText"] { font-size: .78rem; line-height: 1.35; }
 h3, [data-testid="stHeading"] h3 { font-size: 1.05rem !important; padding: .2rem 0 !important; }
 [data-testid="stAlert"] { padding: .45rem .8rem; font-size: .88rem; }
 [data-testid="stAlert"] p { font-size: .88rem; }
@@ -876,11 +879,12 @@ header[data-testid="stHeader"] { background: transparent; }
 .prow { display:grid; grid-template-columns: 2.4fr 1.6fr .8fr 1.6fr 1.6fr .9fr; gap:.8rem;
   align-items:center; padding:.42rem .9rem; background:#fff; border:1px solid var(--line);
   border-radius:10px; font-size:.86rem; color:var(--ink); transition:all .12s ease; }
-.prow.phead { background:transparent; border:none; color:var(--muted); font-size:.75rem;
-  text-transform:uppercase; letter-spacing:.04em; padding:.2rem 1rem; }
+.prow.phead { background:transparent; border:none; color:var(--muted); font-size:.72rem;
+  text-transform:uppercase; letter-spacing:.04em; padding:0 .9rem; font-weight:600; }
 .pcell { display:flex; align-items:center; gap:.7rem; line-height:1.25; }
 .avatar.sm { width:30px; height:30px; font-size:.75rem; flex:none; }
 .prow .go { color:var(--brand); font-weight:600; text-align:right; }
+.prow.phead .go { color:var(--muted); }
 [class*="st-key-ptrow_"] { position:relative; gap:0 !important; margin-bottom:-.6rem; }
 [class*="st-key-ptrow_"] .prow { margin-bottom:.45rem; }
 [class*="st-key-ptrow_"] [data-testid="stElementContainer"]:has(.stButton) {
