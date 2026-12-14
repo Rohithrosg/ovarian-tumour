@@ -29,6 +29,13 @@ Put "Supplementary data 1.xlsx" (Mendeley dataset th7fztbrv9, version 11) in `da
 Run `run_all.py` once before the app or the app tests (they need `models/`).
 `http://localhost:8501/?patient=3` opens a hold-out patient directly.
 
+## Online link (Streamlit Community Cloud, free)
+1. Go to https://share.streamlit.io and sign in with GitHub (allow access to this repo).
+2. **Create app** → "Deploy a public app from GitHub": repository `Rohithrosg/ovarian-tumour`,
+   branch `main`, main file `app/app.py`. Under **Advanced settings** choose Python **3.12**.
+3. Deploy. The first start trains the models from `data/raw` (about 4-5 minutes, shown with
+   a spinner); after that the link opens in seconds.
+
 ## Results (hold-out, 70 patients)
 XGBoost accuracy 0.914, AUC 0.970. Ensemble defers 6/70 ("Further Medical Evaluation Required").
 Full numbers and the paper comparison: `docs/comparison.md`. Choices not fixed by the paper:
