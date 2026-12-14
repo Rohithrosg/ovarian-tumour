@@ -89,3 +89,12 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
   missing, the panel keeps the last confirmed state; it never uses the model result directly.
 - The app sends a new line only when (label, p, s) rounded to 3 decimals changes, and once
   on every Connect.
+
+## Accuracy improvement experiment (not in the paper), 2026-12-14
+- `python -m src.improve` compares 7 models with the same 5x5 CV on the development set. Tuning
+  (grid search, feature selection, stacking) happens only inside training folds.
+- Selection rule fixed in advance: highest mean CV AUC, then accuracy. Only the chosen model and
+  the paper XGBoost are scored once on the hold-out. Results: `results/tables/improve_*.csv`.
+- Outcome: no candidate beat the paper XGBoost beyond fold-to-fold noise (CV AUC 0.950-0.962 vs
+  0.959). The chosen "top-20 features" XGBoost scored lower on the hold-out (acc 0.871 vs 0.914),
+  so the app keeps the paper XGBoost and the 25-model ensemble.
