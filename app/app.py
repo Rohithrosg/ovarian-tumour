@@ -19,6 +19,19 @@ import pandas as pd
 import shap
 import streamlit as st
 
+import importlib  # noqa: E402
+
+import src.device  # noqa: E402
+import src.patients  # noqa: E402
+
+# Streamlit reruns this file after an update but keeps already-imported modules in memory.
+# Reload our own small modules when their file changed, so a redeploy never mixes old and new code.
+for _m in (src.device, src.patients):
+    _mt = os.path.getmtime(_m.__file__)
+    if getattr(_m, "_loaded_mtime", None) not in (None, _mt):
+        _m = importlib.reload(_m)
+    _m._loaded_mtime = _mt
+
 from src import config as C
 from src.data import load_split
 from src.device import OLED_H, OLED_W, VERDICT, DeviceError, VirtualDevice
