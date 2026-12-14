@@ -1,5 +1,6 @@
 """Streamlit demo app. Research prototype. Not a medical diagnosis.
 Run from the project root:  streamlit run app/app.py"""
+import os
 import sys
 from pathlib import Path
 
@@ -18,6 +19,7 @@ import streamlit as st
 from src import config as C
 from src.data import load_split
 from src.device import OLED_H, OLED_W, DeviceError, VirtualDevice
+from src.patients import PatientError, PatientStore, template_csv
 from src.predict import features, predict
 from src.uncertainty import DEFER, HIGH, LOW
 
@@ -166,10 +168,11 @@ def device_panel(result):
     st.caption("No hardware. A software ESP32 stand-in using the same serial protocol. "
                "Everything below is drawn from the device's STATE reply.")
     c1, c2 = st.columns(2)
-    if c1.button("Connect", disabled=dev.connected, use_container_width=True):
+    if c1.button("Connect", disabled=dev.connected, width='stretch', key="dev_connect"):
         dev.connect()
         st.session_state["last_sent"] = None
-    if c2.button("Disconnect", disabled=not dev.connected, use_container_width=True):
+    if c2.button("Disconnect", disabled=not dev.connected, width='stretch',
+                 key="dev_disconnect"):
         dev.disconnect()
         st.session_state["last_sent"] = None
 
@@ -198,7 +201,7 @@ def device_panel(result):
         else:
             rows = [{"GPIO": pin, "LED": c, "duty": 0, "level": "LOW", "avg V": 0.0}
                     for pin, c in ((25, "R"), (26, "G"), (27, "B"))]
-        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width='stretch')
     st.markdown("**Serial log** (TX = app to device, RX = device to app)")
     lines = [f"{e.time} {e.direction}  {e.text}" for e in dev.log[-20:]]
     st.code("\n".join(lines) or "(empty)", language=None)
@@ -260,8 +263,10 @@ def class_report(y, pred) -> pd.DataFrame:
     df = pd.DataFrame({"class": ["Benign", "Malignant"], "precision": pr, "recall": rc,
                        "f1-score": f1, "support": sup})
     acc = (np.asarray(y) == np.asarray(pred)).mean()
-    df = df.round(3).astype(object)
-    df.loc[len(df)] = ["accuracy", "", "", round(acc, 3), len(y)]
+    for c in ("precision", "recall", "f1-score"):
+        df[c] = df[c].map(lambda v: f"{v:.3f}")
+    df["support"] = df["support"].astype(str)
+    df.loc[len(df)] = ["accuracy", "", "", f"{acc:.3f}", str(len(y))]
     return df
 
 
@@ -312,7 +317,7 @@ def performance_tab():
         st.pyplot(confusion_figure(cm, f"{choice.split(' (')[0]}, n = 70"), clear_figure=True)
     with c2:
         st.markdown("**Classification report**")
-        st.dataframe(class_report(y, pred), hide_index=True, use_container_width=True)
+        st.dataframe(class_report(y, pred), hide_index=True, width='stretch')
         tn, fp, fn, tp = cm.ravel()
         st.caption(f"TP {tp}, FN {fn}, FP {fp}, TN {tn}. Malignant = positive.")
         if choice.startswith("Ensemble"):
@@ -326,12 +331,12 @@ def performance_tab():
         st.markdown("**ROC curves (hold-out)**")
         roc = C.FIGURES_DIR / "fig2_roc.png"
         if roc.exists():
-            st.image(str(roc), use_container_width=True)
+            st.image(str(roc), width='stretch')
     with r2:
         st.markdown("**Risk-coverage (ensemble, hold-out)**")
         show = rc[["tau", "retained", "deferred", "accuracy_retained"]].rename(
             columns={"accuracy_retained": "accuracy on kept"}).round(3)
-        st.dataframe(show, hide_index=True, use_container_width=True)
+        st.dataframe(show, hide_index=True, width='stretch')
         st.caption("Higher tau defers more patients and makes fewer mistakes on the rest.")
     st.markdown("**Training-curve note:** the notebook's per-epoch accuracy plot is not shown; "
                 "the hold-out and cross-validation results above are the honest measure.")
@@ -339,7 +344,8 @@ def performance_tab():
 
 def prediction_tab():
     samples = holdout_samples()
-    source = st.radio("Input", ["Hold-out sample patient", "Upload one-row CSV"], horizontal=True)
+    source = st.radio("Input", ["Hold-out sample patient", "Upload one-row CSV"], horizontal=True,
+                      key="quick_source")
     base, key, recorded, name = {}, "none", None, "Uploaded patient"
     if source == "Hold-out sample patient":
         labels = [f"SUBJECT_ID {i} (recorded {r})" for i, r in
@@ -347,7 +353,8 @@ def prediction_tab():
         qp = st.query_params.get("patient")      # optional ?patient=<SUBJECT_ID> link
         ids = [str(i) for i in samples[C.ID_COL]]
         start = ids.index(qp) if qp in ids else 0
-        pick = st.selectbox("Hold-out patient (never used for training)", labels, index=start)
+        pick = st.selectbox("Hold-out patient (never used for training)", labels, index=start,
+                            key="holdout_pick")
         row = samples.iloc[labels.index(pick)]
         base = row[features()].to_dict()
         key, recorded = f"s{row[C.ID_COL]}", row["recorded"]
@@ -388,10 +395,143 @@ def prediction_tab():
     return result
 
 
+def _app_password():
+    pw = os.environ.get("APP_PASSWORD")
+    if pw:
+        return pw
+    try:
+        return st.secrets.get("APP_PASSWORD")
+    except Exception:  # no secrets file
+        return None
+
+
+@st.cache_resource
+def patient_store(root: str):
+    return PatientStore(root)
+
+
+def patient_space_tab():
+    st.subheader("Patient space")
+    st.caption("Each patient gets a separate folder: their uploaded raw-data files, the test "
+               "records read from them, and every prediction made. " + C.DISCLAIMER)
+    st.warning("Privacy: files are stored on the computer that runs this app. On the online demo "
+               "anyone with the link can open this tab and storage is wiped when the app restarts. "
+               "Use patient codes (e.g. PT-017), not real names, and only anonymised data.")
+    pw = _app_password()
+    if pw and not st.session_state.get("patients_unlocked"):
+        entered = st.text_input("Password for the patient space", type="password", key="pw_in")
+        if entered and entered == pw:
+            st.session_state["patients_unlocked"] = True
+            st.rerun()
+        elif entered:
+            st.error("Wrong password.")
+        return
+    from src import patients as _P
+    store = patient_store(str(os.environ.get("OVARIAN_PATIENT_DIR") or _P.PATIENT_DIR))
+    feats = features()
+
+    left, right = st.columns([1, 2], gap="large")
+    with left:
+        with st.form("new_patient", clear_on_submit=True):
+            st.markdown("**New patient**")
+            name = st.text_input("Patient name or code", key="np_name")
+            year = st.number_input("Year of birth (optional)", min_value=1900, max_value=2100,
+                                   value=None, step=1, key="np_year")
+            notes = st.text_area("Notes (optional)", key="np_notes", height=68)
+            if st.form_submit_button("Create patient"):
+                try:
+                    pid = store.create_patient(name, year, notes)
+                    st.session_state["patient_pick"] = pid
+                    st.success(f"Created {pid}")
+                except PatientError as e:
+                    st.error(str(e))
+        patients = store.list_patients()
+        if not patients:
+            st.info("No patients yet. Create one above.")
+            return
+        ids = [p["id"] for p in patients]
+        names = {p["id"]: f"{p['id']}  {p['name']}  ({p['records']} records)" for p in patients}
+        if st.session_state.get("patient_pick") not in ids:
+            st.session_state["patient_pick"] = ids[0]
+        pid = st.selectbox("Open patient", ids, format_func=lambda i: names[i], key="patient_pick")
+        st.download_button("Download upload template (.csv)", template_csv(feats),
+                           file_name="patient_upload_template.csv", mime="text/csv",
+                           key="tmpl_dl")
+
+    with right:
+        prof = store.profile(pid)
+        st.markdown(f"### {prof['id']}: {prof['name']}")
+        st.caption(f"Created {prof['created']}"
+                   + (f" · born {prof['birth_year']}" if prof.get("birth_year") else "")
+                   + (f" · {prof['notes']}" if prof.get("notes") else ""))
+
+        st.markdown("**Upload raw data file**")
+        up = st.file_uploader("CSV or Excel, one row per test, columns named like the "
+                              "template (HE4, CA125, Age ...). Censored values such as >5000 "
+                              "are fine; blank = not measured.", type=["csv", "xlsx"],
+                              key=f"up_{pid}")
+        saved = st.session_state.setdefault("saved_uploads", set())
+        if up is not None and (pid, up.file_id) in saved:
+            st.caption(f"{up.name} is already saved to this patient.")
+        elif up is not None and st.button("Save file to this patient", key=f"save_{pid}"):
+            try:
+                new_ids, warns = store.add_upload(pid, up.name, up.getvalue(), feats)
+                saved.add((pid, up.file_id))
+                st.session_state["upload_msg"] = (
+                    f"Stored {up.name}: {len(new_ids)} record(s) added ({', '.join(new_ids)}).",
+                    warns)
+                st.rerun()
+            except PatientError as e:
+                st.error(str(e))
+        msg = st.session_state.pop("upload_msg", None)
+        if msg:
+            st.success(msg[0])
+            for w in msg[1]:
+                st.warning(w)
+
+        recs = store.records(pid)
+        st.markdown(f"**Test records ({len(recs)})**")
+        if recs.empty:
+            st.info("No records yet. Upload a file above.")
+            return
+        show = recs[["record_id", "uploaded_at", "source_file"] + KEY_FEATURES].copy()
+        show["missing values"] = recs[feats].isna().sum(axis=1)
+        st.dataframe(show, hide_index=True, width='stretch')
+
+        rid = st.selectbox("Record to analyse", recs["record_id"].tolist(),
+                           index=len(recs) - 1, key=f"rec_{pid}")
+        if st.button("Run prediction and save to history", type="primary", key=f"run_{pid}"):
+            row = store.record(pid, rid)
+            vals = {f: (np.nan if pd.isna(row.get(f)) else float(row.get(f))) for f in feats}
+            res = predict(vals)
+            store.save_prediction(pid, rid, res)
+            st.session_state["patient_result"] = (pid, rid, res, vals)
+        pr = st.session_state.get("patient_result")
+        if pr and pr[0] == pid:
+            _, prid, res, vals = pr
+            st.markdown(f"**Result for {pid} / {prid}**")
+            show_result(res)
+            rep = patient_report(res, vals, None, f"{pid} {prof['name']}, record {prid}")
+            st.download_button("Download report (.txt)", rep,
+                               file_name=f"{pid}_{prid}_report.txt", mime="text/plain",
+                               key=f"rep_{pid}_{prid}")
+
+        hist = store.predictions(pid)
+        st.markdown(f"**Prediction history ({len(hist)})**")
+        if not hist.empty:
+            st.dataframe(hist.iloc[::-1], hide_index=True, width='stretch')
+        with st.expander(f"Stored files ({len(store.uploads(pid))})"):
+            for i, fname in enumerate(store.uploads(pid)):
+                st.download_button(fname, store.upload_bytes(pid, fname), file_name=fname,
+                                   key=f"file_{pid}_{i}")
+
+
 def main():
     st.title("Ovarian tumour risk: benign vs malignant")
     st.error(C.DISCLAIMER)
-    tab1, tab2 = st.tabs(["Patient prediction", "Model performance"])
+    tab0, tab1, tab2 = st.tabs(["Patient space", "Quick prediction", "Model performance"])
+    with tab0:
+        patient_space_tab()
     with tab1:
         result = prediction_tab()
     with tab2:

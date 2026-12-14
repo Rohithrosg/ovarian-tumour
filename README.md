@@ -42,6 +42,13 @@ Full numbers and the paper comparison: `docs/comparison.md`. Choices not fixed b
 `docs/ASSUMPTIONS.md`.
 
 ## App views
+- **Patient space:** create a patient (code, year of birth, notes), upload a raw-data file
+  (CSV or Excel, one row per test, columns named like `HE4`, `CA125`, `Age` ...; the template
+  can be downloaded in the app; the raw dataset's own column layout also works). Each patient
+  gets a separate folder in `patient_data/<id>/` with the original files, the parsed records
+  and a prediction history. Example files: `docs/examples/`. Set `APP_PASSWORD` (environment
+  variable or Streamlit secret) to lock this tab. On the online demo the storage is temporary
+  and visible to anyone with the link: use codes and anonymised data only.
 - **Patient prediction:** inputs, decision banner, p and s, SHAP waterfall, a text patient
   report (download as .txt) and the Virtual device panel.
 - **Model performance:** hold-out confusion matrix and classification report per model,
