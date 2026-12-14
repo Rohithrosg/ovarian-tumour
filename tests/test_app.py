@@ -16,8 +16,16 @@ def _patient_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(P, "PATIENT_DIR", tmp_path / "patients")
 
 
+def app(page="Patients", **params):
+    at = AppTest.from_file(APP, default_timeout=180)
+    at.session_state["nav"] = page
+    for k, v in params.items():
+        at.query_params[k] = v
+    return at.run()
+
+
 def run_for(subject_id):
-    at = AppTest.from_file(APP, default_timeout=180).run()
+    at = app("Quick check")
     sel = at.selectbox(key="holdout_pick")
     opt = [o for o in sel.options if o.startswith(f"SUBJECT_ID {subject_id} ")][0]
     sel.select(opt).run()
@@ -26,12 +34,14 @@ def run_for(subject_id):
 
 
 def banner(at):
-    return [m.value for m in at.markdown if "border-radius" in m.value][0]
+    return [m.value for m in at.markdown if "class='risk'" in m.value][0]
 
 
-def test_disclaimer_shown():
-    at = AppTest.from_file(APP, default_timeout=180).run()
-    assert any("Research prototype. Not a medical diagnosis." in e.value for e in at.error)
+@pytest.mark.parametrize("page", ["Patients", "Quick check", "Model performance", "About"])
+def test_every_page_renders_with_disclaimer(page):
+    at = app(page)
+    assert not at.exception
+    assert any("Research prototype. Not a medical diagnosis." in m.value for m in at.markdown)
 
 
 @pytest.mark.parametrize("sid,decision", [
@@ -93,7 +103,7 @@ def test_patient_report_text():
 
 
 def test_performance_tab_renders():
-    at = AppTest.from_file(APP, default_timeout=180).run()
+    at = app("Model performance")
     assert not at.exception
     texts = " ".join(c.value for c in at.caption)
     assert "TP 28, FN 6, FP 1, TN 35" in texts          # ensemble on hold-out
@@ -102,14 +112,16 @@ def test_performance_tab_renders():
     assert "TP 29, FN 5, FP 1, TN 35" in texts          # matches table3
 
 
-def test_patient_space_create_upload_predict(tmp_path):
+def test_patient_create_upload_predict(tmp_path):
     from src.patients import PatientStore
-    at = AppTest.from_file(APP, default_timeout=180).run()
+    at = app()
+    assert any("No patients yet" in m.value for m in at.markdown)
+    at.button(key="new_patient_btn").click().run()      # opens the New patient dialog
     at.text_input(key="np_name").input("PT-017")
-    at.button[0].click().run()          # form submit = first button rendered
+    at.button[-1].click().run()                         # dialog's Create patient
     assert not at.exception
+    assert at.query_params["pid"] == ["P0001"] or at.query_params["pid"] == "P0001"
     assert any("Created P0001" in s.value for s in at.success)
-    # upload a file through the store the app uses, then run a prediction in the app
     store = PatientStore(tmp_path / "patients")
     row = {"HE4": "934.1", "CA125": ">2000", "NEU": "76.5", "Age": "61", "CEA": "2.46", "AFP": "34.24"}
     store.add_upload("P0001", "visit.csv", (",".join(row) + "\n" + ",".join(row.values()) + "\n").encode(),
@@ -123,24 +135,31 @@ def test_patient_space_create_upload_predict(tmp_path):
     assert len(store.predictions("P0001")) == 1
 
 
-def test_patients_page_list_open_back_search(tmp_path):
+def _listed(at):
+    return [b.key[5:] for b in at.button if b.key and b.key.startswith("open_")]
+
+
+def test_patients_list_open_back_search(tmp_path):
     from src.patients import PatientStore
     store = PatientStore(tmp_path / "patients")
     a = store.create_patient("PT-017")
     b = store.create_patient("PT-018")
-    at = AppTest.from_file(APP, default_timeout=180).run()
+    at = app()
     assert not at.exception
-    assert any("Patients (2)" in m.value for m in at.markdown)
-    assert any("PT-017" in m.value for m in at.markdown) and any("PT-018" in m.value for m in at.markdown)
-    at.button(key=f"open_{b}").click().run()            # open one patient's page
-    assert at.session_state["open_patient"] == b
-    assert any(f"{b}: PT-018" in m.value for m in at.markdown)
-    assert not any("Patients (2)" in m.value for m in at.markdown)
+    assert _listed(at) == [b, a]                         # newest first
+    at.button(key=f"open_{b}").click().run()             # click the patient row
+    assert at.query_params["pid"] in (b, [b])
+    assert any("PT-018" in m.value and "profile" in m.value for m in at.markdown)
+    assert _listed(at) == []
     at.button(key="back_to_list").click().run()          # back to the list
-    assert at.session_state["open_patient"] is None
-    at.button(key=f"open_{a}").click().run()             # and into another patient
-    assert any(f"{a}: PT-017" in m.value for m in at.markdown)
+    assert "pid" not in at.query_params
+    assert _listed(at) == [b, a]
+    at.button(key=f"open_{a}").click().run()             # open another patient
+    assert any("PT-017" in m.value and "profile" in m.value for m in at.markdown)
     at.button(key="back_to_list").click().run()
     at.text_input(key="pt_search").input("018").run()   # search filters the list
-    names = " ".join(m.value for m in at.markdown)
-    assert "PT-018" in names and "PT-017" not in names
+    assert _listed(at) == [b]
+    at = app(pid=a)                                      # a patient's own link (?pid=...)
+    assert any("PT-017" in m.value and "profile" in m.value for m in at.markdown)
+    at = app(pid="P9999")                                # unknown patient -> list
+    assert not at.exception and _listed(at) == [b, a]

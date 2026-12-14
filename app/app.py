@@ -11,6 +11,9 @@ if str(ROOT) not in sys.path:
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+plt.rcParams.update({"axes.spines.top": False, "axes.spines.right": False,
+                     "axes.edgecolor": "#cbd5e1", "axes.titleweight": "bold",
+                     "font.size": 9, "axes.titlesize": 10})
 import numpy as np
 import pandas as pd
 import shap
@@ -26,7 +29,8 @@ from src.uncertainty import DEFER, HIGH, LOW
 KEY_FEATURES = ["HE4", "CA125", "CEA", "AFP", "CA19-9", "NEU", "Age", "Menopause"]
 COLOURS = {HIGH: "#c62828", LOW: "#2e7d32", DEFER: "#e69500"}
 
-st.set_page_config(page_title="Ovarian tumour risk (research prototype)", layout="wide")
+st.set_page_config(page_title="Ovarian tumour risk (research prototype)", page_icon="🩺",
+                   layout="wide", initial_sidebar_state="expanded")
 
 
 REQUIRED = [C.MODELS_DIR / "ensemble.joblib", C.MODELS_DIR / "xgboost.joblib",
@@ -104,11 +108,21 @@ def waterfall_figure(result):
 
 def show_result(r):
     colour = COLOURS[r["decision"]]
-    st.markdown(f"<div style='padding:14px;border-radius:8px;background:{colour};color:white;"
-                f"font-size:1.5em;font-weight:600'>{r['decision']}</div>", unsafe_allow_html=True)
+    title = {HIGH: "High risk", LOW: "Low risk"}.get(r["decision"], "Further evaluation")
+    sub = {HIGH: "Model points to malignant. Refer for specialist assessment.",
+           LOW: "Model points to benign. Follow normal clinical care.",
+           }.get(r["decision"], "The models are unsure or disagree. Further Medical Evaluation "
+                                "Required.")
+    st.markdown(f"""
+<div class='risk' style='background:{colour};border-radius:14px'>
+  <div><div class='big'>{title}</div><div class='small'>{r['decision']} · {sub}</div></div>
+  <div><div class='pct'>{r['p'] * 100:.1f}%</div><div class='pctl'>malignancy probability</div></div>
+</div>
+<div class='bar'><div class='fill' style='width:{r['p'] * 100:.1f}%;background:{colour}'></div>
+<div class='mark' title='0.5 threshold'></div></div>""", unsafe_allow_html=True)
     c1, c2, c3 = st.columns(3)
-    c1.metric("p (ensemble mean, malignant)", f"{r['p']:.3f}")
-    c2.metric("s (ensemble SD)", f"{r['s']:.3f}")
+    c1.metric("p (ensemble mean)", f"{r['p']:.3f}")
+    c2.metric("s (model disagreement)", f"{r['s']:.3f}")
     c3.metric("tau / s_max", f"{r['tau']:.2f} / {r['s_max']:.3f}")
     reasons = []
     if max(r["p"], 1 - r["p"]) < r["tau"]:
@@ -241,7 +255,7 @@ def holdout_tables():
 
 
 def confusion_figure(cm, title):
-    fig, ax = plt.subplots(figsize=(3.6, 3.2))
+    fig, ax = plt.subplots(figsize=(3.4, 2.9))
     ax.imshow(cm, cmap="Blues")
     for (r, c), n in np.ndenumerate(cm):
         ax.text(c, r, str(n), ha="center", va="center", fontsize=18,
@@ -294,14 +308,25 @@ def accuracy_figure(t2, t3):
 
 
 def performance_tab():
-    st.subheader("How well the models do on patients they never saw")
-    st.caption("Real data: Lu et al. public dataset, 349 patients. Models trained on 279, "
-               "tested once on the 70 hold-out patients. No synthetic data.")
     try:
         preds, t3, t2, ens, rc = holdout_tables()
     except FileNotFoundError:
         st.warning("Results not found. Run `python run_all.py` first.")
         return
+    from sklearn.metrics import roc_auc_score
+    ye, pe = ens["y"].to_numpy(), ens["p"].to_numpy()
+    acc = ((pe >= 0.5) == ye).mean()
+    sens = ((pe >= 0.5) & (ye == 1)).sum() / (ye == 1).sum()
+    spec = ((pe < 0.5) & (ye == 0)).sum() / (ye == 0).sum()
+    n_def = int((ens["decision"] == DEFER).sum())
+    k = st.columns(5)
+    kpi(k[0], "Accuracy", f"{acc * 100:.1f}%")
+    kpi(k[1], "ROC-AUC", f"{roc_auc_score(ye, pe):.3f}")
+    kpi(k[2], "Sensitivity", f"{sens * 100:.1f}%", "high")
+    kpi(k[3], "Specificity", f"{spec * 100:.1f}%", "low")
+    kpi(k[4], "Referred (unsure)", f"{n_def} / 70", "defer")
+    st.caption("Ensemble on the 70 hold-out patients, threshold 0.5. Real data: Lu et al. "
+               "public dataset, 349 patients; models trained on 279. No synthetic data.")
     choice = st.radio("Model", ["Ensemble (used for the decision)", "XGBoost", "RF", "SVM", "DNN"],
                       horizontal=True, key="perf_model")
     if choice.startswith("Ensemble"):
@@ -338,8 +363,6 @@ def performance_tab():
             columns={"accuracy_retained": "accuracy on kept"}).round(3)
         st.dataframe(show, hide_index=True, width='stretch')
         st.caption("Higher tau defers more patients and makes fewer mistakes on the rest.")
-    st.markdown("**Training-curve note:** the notebook's per-epoch accuracy plot is not shown; "
-                "the hold-out and cross-validation results above are the honest measure.")
 
 
 def prediction_tab():
@@ -405,145 +428,223 @@ def _app_password():
         return None
 
 
-@st.cache_resource
-def patient_store(root: str):
-    return PatientStore(root)
+def get_store():
+    """Not cached on purpose: a cached store survives code reloads with stale methods."""
+    from src import patients as _P
+    return PatientStore(os.environ.get("OVARIAN_PATIENT_DIR") or _P.PATIENT_DIR)
 
 
-def patient_space_tab():
-    st.subheader("Patient space")
-    st.caption("Each patient gets a separate folder: their uploaded raw-data files, the test "
-               "records read from them, and every prediction made. " + C.DISCLAIMER)
-    st.warning("Privacy: files are stored on the computer that runs this app. On the online demo "
-               "anyone with the link can open this tab and storage is wiped when the app restarts. "
-               "Use patient codes (e.g. PT-017), not real names, and only anonymised data.")
+def _date(stamp: str, fmt="%d %b %Y") -> str:
+    try:
+        return pd.Timestamp(stamp).strftime(fmt) if stamp else ""
+    except (ValueError, TypeError):
+        return ""
+
+
+def _initials(name: str) -> str:
+    import re
+    words = re.findall(r"[A-Za-z]+", name)
+    if len(words) >= 2:
+        return (words[0][0] + words[1][0]).upper()
+    return (words[0][:2] if words else (name.strip()[:2] or "?")).upper()
+
+
+def risk_chip(decision: str) -> str:
+    if not decision or (isinstance(decision, float) and np.isnan(decision)):
+        return "<span class='chip chip-none'>No result yet</span>"
+    cls = {HIGH: "chip-high", LOW: "chip-low"}.get(decision, "chip-defer")
+    text = {HIGH: "High risk", LOW: "Low risk"}.get(decision, "Further evaluation")
+    return f"<span class='chip {cls}'>{text}</span>"
+
+
+def _open(pid):
+    if pid:
+        st.query_params["pid"] = pid
+    elif "pid" in st.query_params:
+        del st.query_params["pid"]
+    st.session_state.pop("pt_table", None)
+
+
+def _unlocked() -> bool:
     pw = _app_password()
-    if pw and not st.session_state.get("patients_unlocked"):
-        entered = st.text_input("Password for the patient space", type="password", key="pw_in")
+    if not pw or st.session_state.get("patients_unlocked"):
+        return True
+    with st.container(border=True):
+        st.markdown("#### Patient records are locked")
+        entered = st.text_input("Password", type="password", key="pw_in")
         if entered and entered == pw:
             st.session_state["patients_unlocked"] = True
             st.rerun()
         elif entered:
             st.error("Wrong password.")
+    return False
+
+
+@st.dialog("New patient")
+def new_patient_dialog():
+    store = get_store()
+    with st.form("new_patient", clear_on_submit=True, border=False):
+        name = st.text_input("Patient name or code", key="np_name", placeholder="e.g. PT-017")
+        c1, c2 = st.columns(2)
+        year = c1.number_input("Year of birth (optional)", min_value=1900, max_value=2100,
+                               value=None, step=1, key="np_year")
+        notes = st.text_area("Notes (optional)", key="np_notes", height=80)
+        st.caption("Use a code, not a real name, on the online demo.")
+        if st.form_submit_button("Create patient", type="primary", width="stretch"):
+            try:
+                pid = store.create_patient(name, year, notes)
+                st.session_state["pt_msg"] = f"Created {pid}: {name.strip()}"
+                _open(pid)
+                st.rerun()
+            except PatientError as e:
+                st.error(str(e))
+
+
+def page_patients():
+    page_header("Patients", "Every patient has a separate space for uploaded test files, "
+                            "records and prediction history.")
+    if not _unlocked():
         return
-    from src import patients as _P
-    store = patient_store(str(os.environ.get("OVARIAN_PATIENT_DIR") or _P.PATIENT_DIR))
-    feats = features()
-
-    pid = st.session_state.get("open_patient")
+    store = get_store()
     ids = {p["id"] for p in store.list_patients()}
-    if pid not in ids:
-        pid = st.session_state["open_patient"] = None
-    if pid is None:
-        patients_list(store, feats)
-    else:
-        patient_page(store, feats, pid)
-
-
-def _open(pid):
-    st.session_state["open_patient"] = pid
-
-
-def _date_label(stamp: str) -> str:
-    try:
-        return pd.Timestamp(stamp).strftime("%d %b %Y")
-    except (ValueError, TypeError):
-        return "Unknown date"
+    pid = st.query_params.get("pid")
+    if pid in ids:
+        patient_page(store, features(), pid)
+        return
+    if pid:
+        _open(None)
+    patients_list(store, features())
 
 
 def patients_list(store, feats):
-    """The Patients page: every patient, grouped by the date they were created."""
-    left, right = st.columns([1, 2.4], gap="large")
-    with left:
-        with st.form("new_patient", clear_on_submit=True):
-            st.markdown("**New patient**")
-            name = st.text_input("Patient name or code", key="np_name")
-            year = st.number_input("Year of birth (optional)", min_value=1900, max_value=2100,
-                                   value=None, step=1, key="np_year")
-            notes = st.text_area("Notes (optional)", key="np_notes", height=68)
-            if st.form_submit_button("Create patient"):
-                try:
-                    pid = store.create_patient(name, year, notes)
-                    st.session_state["open_patient"] = pid
-                    st.session_state["pt_msg"] = f"Created {pid}: {name.strip()}"
-                    st.rerun()
-                except PatientError as e:
-                    st.error(str(e))
+    patients = store.list_patients()
+    top_l, top_r = st.columns([4, 1], vertical_alignment="bottom")
+    with top_r:
+        if st.button("＋ New patient", type="primary", width="stretch", key="new_patient_btn"):
+            new_patient_dialog()
+    with top_l:
+        st.markdown(f"<div class='section-title'>All patients "
+                    f"<span class='count'>{len(patients)}</span></div>", unsafe_allow_html=True)
+
+    if not patients:
+        st.markdown("<div class='empty'><b>No patients yet</b><br>Click <b>＋ New patient</b> to "
+                    "create the first one, then upload a CSV or Excel file of test results."
+                    "</div>", unsafe_allow_html=True)
         st.download_button("Download upload template (.csv)", template_csv(feats),
                            file_name="patient_upload_template.csv", mime="text/csv",
                            key="tmpl_dl")
+        return
 
-    with right:
-        patients = store.list_patients()
-        st.markdown(f"### Patients ({len(patients)})")
-        if not patients:
-            st.info("No patients yet. Create one on the left.")
-            return
-        c1, c2 = st.columns([2, 1])
-        q = c1.text_input("Search by name, code or ID", key="pt_search",
-                          placeholder="e.g. PT-017 or P0003").strip().lower()
-        order = c2.selectbox("Sort", ["Newest first", "Oldest first", "Name A-Z",
-                                      "Last activity"], key="pt_sort")
-        if q:
-            patients = [p for p in patients if q in p["name"].lower() or q in p["id"].lower()]
-        if order == "Name A-Z":
-            patients.sort(key=lambda p: p["name"].lower())
-        elif order == "Last activity":
-            patients.sort(key=lambda p: p["last_activity"], reverse=True)
-        else:
-            patients.sort(key=lambda p: p["created"], reverse=order == "Newest first")
-        if not patients:
-            st.info("No patient matches that search.")
-            return
+    n_rec = sum(p.get("records", 0) for p in patients)
+    n_high = sum(p.get("last_result") == HIGH for p in patients)
+    n_defer = sum(p.get("last_result") == DEFER for p in patients)
+    k = st.columns(4)
+    kpi(k[0], "Patients", len(patients))
+    kpi(k[1], "Test records", n_rec)
+    kpi(k[2], "Latest: high risk", n_high, "high")
+    kpi(k[3], "Latest: further evaluation", n_defer, "defer")
 
-        def row(p):
-            cols = st.columns([1, 2.2, 1, 2, 2.4, 1.1], vertical_alignment="center")
-            cols[0].markdown(f"`{p['id']}`")
-            cols[1].markdown(f"**{p['name']}**")
-            cols[2].caption(f"{p['records']} rec.")
-            cols[3].caption(f"Last upload: {p['last_upload'][:16] or 'none'}")
-            res = p["last_result"]
-            icon = {"HIGH risk": "🔴", "LOW risk": "🟢"}.get(res, "🟠" if res else "")
-            cols[4].caption(f"{icon} {res}" if res else "No prediction yet")
-            cols[5].button("Open", key=f"open_{p['id']}", on_click=_open, args=(p["id"],))
+    f1, f2, f3 = st.columns([3, 1.4, 1.4])
+    q = f1.text_input("Search", key="pt_search", placeholder="Search by name, code or ID",
+                      label_visibility="collapsed").strip().lower()
+    days = sorted({_date(p.get("created", ""), "%Y-%m-%d") for p in patients}, reverse=True)
+    day = f2.selectbox("Date", ["All dates"] + days, key="pt_day",
+                       format_func=lambda d: d if d == "All dates" else _date(d),
+                       label_visibility="collapsed")
+    order = f3.selectbox("Sort", ["Newest first", "Oldest first", "Name A-Z", "Last activity"],
+                         key="pt_sort", label_visibility="collapsed")
+    if q:
+        patients = [p for p in patients if q in p["name"].lower() or q in p["id"].lower()]
+    if day != "All dates":
+        patients = [p for p in patients if _date(p.get("created", ""), "%Y-%m-%d") == day]
+    if order == "Name A-Z":
+        patients.sort(key=lambda p: p["name"].lower())
+    elif order == "Last activity":
+        patients.sort(key=lambda p: p.get("last_activity", ""), reverse=True)
+    else:
+        patients.sort(key=lambda p: (p.get("created", ""), p["id"]), reverse=order == "Newest first")
+    if not patients:
+        st.info("No patient matches this search.")
+        return
 
-        if order in ("Newest first", "Oldest first"):
-            groups = {}
-            for p in patients:
-                groups.setdefault(_date_label(p["created"]), []).append(p)
-            for day, ps in groups.items():
-                st.markdown(f"**{day}** · {len(ps)} patient{'s' if len(ps) > 1 else ''}")
-                with st.container(border=True):
-                    for p in ps:
-                        row(p)
-        else:
-            with st.container(border=True):
-                for p in patients:
-                    row(p)
+    st.markdown("<div class='prow phead'><span>Patient</span><span>Created</span>"
+                "<span>Records</span><span>Last upload</span><span>Latest result</span>"
+                "<span></span></div>", unsafe_allow_html=True)
+
+    def row(p):
+        with st.container(key=f"ptrow_{p['id']}"):
+            st.markdown(f"""
+<div class='prow'>
+  <span class='pcell'><span class='avatar sm'>{_initials(p['name'])}</span>
+    <span><b>{p['name']}</b><br><span class='pid'>{p['id']}</span></span></span>
+  <span>{_date(p.get('created', ''), '%d %b %Y, %H:%M')}</span>
+  <span>{p.get('records', 0)}</span>
+  <span>{_date(p.get('last_upload', ''), '%d %b %Y, %H:%M') or '—'}</span>
+  <span>{risk_chip(p.get('last_result', ''))}</span>
+  <span class='go'>Open →</span>
+</div>""", unsafe_allow_html=True)
+            if st.button(f"Open {p['name']}", key=f"open_{p['id']}"):
+                _open(p["id"])
+                st.rerun()
+
+    if order in ("Newest first", "Oldest first"):
+        groups = {}
+        for p in patients:
+            groups.setdefault(_date(p.get("created", "")) or "Unknown date", []).append(p)
+        for day, ps in groups.items():
+            st.markdown(f"<div class='day'>{day} <span>{len(ps)} patient"
+                        f"{'s' if len(ps) > 1 else ''}</span></div>", unsafe_allow_html=True)
+            for p in ps:
+                row(p)
+    else:
+        for p in patients:
+            row(p)
+    st.write("")
+    st.download_button("Download upload template (.csv)", template_csv(feats),
+                       file_name="patient_upload_template.csv", mime="text/csv",
+                       key="tmpl_dl")
 
 
 def patient_page(store, feats, pid):
-    """One patient's own page: uploads, records, predictions, history."""
-    st.button("← Back to all patients", key="back_to_list", on_click=_open, args=(None,))
+    prof = store.profile(pid)
+    recs, hist = store.records(pid), store.predictions(pid)
+    last = hist["decision"].iloc[-1] if len(hist) else ""
+    if st.button("←  All patients", key="back_to_list"):
+        _open(None)
+        st.rerun()
     msg = st.session_state.pop("pt_msg", None)
     if msg:
         st.success(msg)
-    prof = store.profile(pid)
-    st.markdown(f"### {prof['id']}: {prof['name']}")
-    st.caption(f"Created {prof['created']}"
-               + (f" · born {prof['birth_year']}" if prof.get("birth_year") else "")
-               + (f" · {prof['notes']}" if prof.get("notes") else ""))
-    left, right = st.columns([1, 1.3], gap="large")
-    with left:
-        st.markdown("**Upload raw data file**")
-        up = st.file_uploader("CSV or Excel, one row per test, columns named like the "
-                              "template (HE4, CA125, Age ...). Censored values such as >5000 "
-                              "are fine; blank = not measured.", type=["csv", "xlsx"],
-                              key=f"up_{pid}")
+    meta = [f"Created {_date(prof['created'], '%d %b %Y, %H:%M')}"]
+    if prof.get("birth_year"):
+        meta.append(f"Born {prof['birth_year']}")
+    st.markdown(f"""
+<div class='card profile'>
+  <div class='avatar'>{_initials(prof['name'])}</div>
+  <div class='who'><div class='pname'>{prof['name']}</div>
+    <div class='pmeta'><span class='pid'>{prof['id']}</span> · {' · '.join(meta)}</div>
+    {f"<div class='pnotes'>{prof['notes']}</div>" if prof.get('notes') else ''}</div>
+  <div class='latest'><div class='lbl'>Latest result</div>{risk_chip(last)}</div>
+</div>""", unsafe_allow_html=True)
+    k = st.columns(3)
+    kpi(k[0], "Test records", len(recs))
+    kpi(k[1], "Predictions", len(hist))
+    kpi(k[2], "Latest malignancy probability",
+        f"{hist['p'].iloc[-1] * 100:.1f}%" if len(hist) else "—")
+
+    t_an, t_up, t_rec, t_hist = st.tabs(["Analyse", "Upload data", "Records",
+                                         f"History ({len(hist)})"])
+    with t_up:
+        st.markdown("<div class='section-sub'>Upload a CSV or Excel file: one row per test, "
+                    "columns named like the template (HE4, CA125, Age ...). Censored values "
+                    "such as >5000 are fine; blank = not measured.</div>", unsafe_allow_html=True)
+        up = st.file_uploader("Raw data file", type=["csv", "xlsx"], key=f"up_{pid}",
+                              label_visibility="collapsed")
         saved = st.session_state.setdefault("saved_uploads", set())
         if up is not None and (pid, up.file_id) in saved:
             st.caption(f"{up.name} is already saved to this patient.")
-        elif up is not None and st.button("Save file to this patient", key=f"save_{pid}"):
+        elif up is not None and st.button("Save file to this patient", type="primary",
+                                          key=f"save_{pid}"):
             try:
                 new_ids, warns = store.add_upload(pid, up.name, up.getvalue(), feats)
                 saved.add((pid, up.file_id))
@@ -553,62 +654,239 @@ def patient_page(store, feats, pid):
                 st.rerun()
             except PatientError as e:
                 st.error(str(e))
-        msg = st.session_state.pop("upload_msg", None)
+        st.download_button("Download upload template (.csv)", template_csv(feats),
+                           file_name="patient_upload_template.csv", mime="text/csv",
+                           key=f"tmpl_{pid}")
+        files = store.uploads(pid)
+        if files:
+            st.markdown("<div class='section-sub'><b>Stored files</b></div>",
+                        unsafe_allow_html=True)
+            for i, fname in enumerate(files):
+                st.download_button(f"⬇  {fname}", store.upload_bytes(pid, fname),
+                                   file_name=fname, key=f"file_{pid}_{i}")
+    msg = st.session_state.pop("upload_msg", None)
+    with t_rec:
+        if recs.empty:
+            st.info("No records yet. Use the Upload data tab.")
+        else:
+            show = recs[["record_id", "uploaded_at", "source_file"] + KEY_FEATURES].copy()
+            show["missing values"] = recs[feats].isna().sum(axis=1)
+            st.dataframe(show, hide_index=True, width="stretch")
+    with t_hist:
+        if hist.empty:
+            st.info("No predictions yet.")
+        else:
+            h = hist.iloc[::-1].copy()
+            h["p"] = (h["p"] * 100).round(1).astype(str) + "%"
+            st.dataframe(h.rename(columns={"p": "malignancy p", "s": "disagreement s"}),
+                         hide_index=True, width="stretch")
+    with t_an:
         if msg:
             st.success(msg[0])
             for w in msg[1]:
                 st.warning(w)
-
-        recs = store.records(pid)
-        st.markdown(f"**Test records ({len(recs)})**")
         if recs.empty:
-            st.info("No records yet. Upload a file above.")
+            st.info("This patient has no test records yet. Open **Upload data** to add a file.")
             return
-        show = recs[["record_id", "uploaded_at", "source_file"] + KEY_FEATURES].copy()
-        show["missing values"] = recs[feats].isna().sum(axis=1)
-        st.dataframe(show, hide_index=True, width='stretch')
-
-    with right:
-        rid = st.selectbox("Record to analyse", recs["record_id"].tolist(),
-                           index=len(recs) - 1, key=f"rec_{pid}")
-        if st.button("Run prediction and save to history", type="primary", key=f"run_{pid}"):
+        c1, c2 = st.columns([3, 1.3], vertical_alignment="bottom")
+        rid = c1.selectbox("Record to analyse", recs["record_id"].tolist(),
+                           index=len(recs) - 1, key=f"rec_{pid}",
+                           format_func=lambda r: f"{r}  ·  uploaded "
+                           f"{_date(recs.set_index('record_id').loc[r, 'uploaded_at'], '%d %b %Y, %H:%M')}")
+        if c2.button("Run prediction", type="primary", key=f"run_{pid}", width="stretch"):
             row = store.record(pid, rid)
             vals = {f: (np.nan if pd.isna(row.get(f)) else float(row.get(f))) for f in feats}
             res = predict(vals)
             store.save_prediction(pid, rid, res)
             st.session_state["patient_result"] = (pid, rid, res, vals)
+            st.rerun()
         pr = st.session_state.get("patient_result")
         if pr and pr[0] == pid:
             _, prid, res, vals = pr
-            st.markdown(f"**Result for {pid} / {prid}**")
+            st.markdown(f"<div class='section-sub'>Result for record <b>{prid}</b> "
+                        f"(saved to history)</div>", unsafe_allow_html=True)
             show_result(res)
             rep = patient_report(res, vals, None, f"{pid} {prof['name']}, record {prid}")
             st.download_button("Download report (.txt)", rep,
                                file_name=f"{pid}_{prid}_report.txt", mime="text/plain",
                                key=f"rep_{pid}_{prid}")
+        else:
+            st.caption("Choose a record and click Run prediction. Each run is saved to History.")
 
-        hist = store.predictions(pid)
-        st.markdown(f"**Prediction history ({len(hist)})**")
-        if not hist.empty:
-            st.dataframe(hist.iloc[::-1], hide_index=True, width='stretch')
-        with st.expander(f"Stored files ({len(store.uploads(pid))})"):
-            for i, fname in enumerate(store.uploads(pid)):
-                st.download_button(fname, store.upload_bytes(pid, fname), file_name=fname,
-                                   key=f"file_{pid}_{i}")
+
+def page_quick():
+    page_header("Quick check", "Try the model on a real hold-out patient or a one-row CSV, "
+                               "and see the result on the virtual ESP32 display.")
+    return prediction_tab()
+
+
+def page_performance():
+    page_header("Model performance", "Real results on 70 hold-out patients the models never "
+                                     "saw during training.")
+    performance_tab()
+
+
+def page_about():
+    page_header("About this project", "What it does, how it works, and its limits.")
+    c1, c2 = st.columns([3, 2], gap="large")
+    with c1:
+        st.markdown("""
+<div class='card'>
+<h4>What it does</h4>
+<p>Estimates whether an ovarian tumour is more likely <b>benign</b> or <b>malignant</b> from
+routine blood tests and tumour markers (HE4, CA125, CEA, AFP, blood counts, liver and kidney
+results, age, menopause).</p>
+<h4>How it works</h4>
+<ol>
+<li>25 XGBoost models, each trained on a different resample of 279 real patients.</li>
+<li><b>p</b> = their average malignancy probability; <b>s</b> = how much they disagree.</li>
+<li>If the models are unsure or disagree, the app says <b>Further evaluation</b> instead of
+guessing. Otherwise it reports <b>High risk</b> or <b>Low risk</b>.</li>
+<li>SHAP shows which test values pushed the result up or down.</li>
+</ol>
+<h4>Data</h4>
+<p>Lu et al. public dataset: 349 patients (171 malignant, 178 benign) from one hospital.
+70 patients were kept aside and used only once for the final test.</p>
+</div>""", unsafe_allow_html=True)
+    with c2:
+        st.markdown("""
+<div class='card'>
+<h4>Limits</h4>
+<ul>
+<li>Research prototype. Not a medical diagnosis.</li>
+<li>Data from a single hospital; not tested on other hospitals yet.</li>
+<li>Online demo storage is temporary and not secured for real patient data.</li>
+<li>The ESP32 only displays the result; it does not detect anything.</li>
+</ul>
+</div>""", unsafe_allow_html=True)
+
+
+CSS = """
+<style>
+:root { --brand:#0f4c81; --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; --bg:#f5f7fb; }
+.block-container { padding-top: 1.6rem; padding-bottom: 3rem; max-width: 1320px; }
+[data-testid="stToolbar"] { visibility: hidden; height: 0; }
+header[data-testid="stHeader"] { background: transparent; }
+[data-testid="stSidebar"] { background: #0b2540; }
+[data-testid="stSidebar"] * { color: #e6edf5 !important; }
+[data-testid="stSidebar"] [role="radiogroup"] label { padding: .55rem .7rem; border-radius: 8px;
+  margin-bottom: 2px; width: 100%; }
+[data-testid="stSidebar"] [role="radiogroup"] label:hover { background: rgba(255,255,255,.07); }
+[data-testid="stSidebar"] [data-testid="stRadioOption"][data-selected="true"] {
+  background: rgba(255,255,255,.14); }
+[data-testid="stSidebar"] [data-testid="stRadioOption"] > div > div:first-child { display: none; }
+[data-testid="stSidebar"] [data-testid="stRadioOption"] p { font-size: .98rem; font-weight: 500; }
+.brand { display:flex; align-items:center; gap:.65rem; margin:.2rem 0 1.4rem; }
+.brand .logo { width:38px; height:38px; border-radius:10px; background:#e8f1fb;
+  color:#0f4c81 !important; display:flex; align-items:center; justify-content:center;
+  font-weight:800; font-size:1.05rem; }
+.brand .t1 { font-weight:700; font-size:1.02rem; line-height:1.1; }
+.brand .t2 { font-size:.78rem; opacity:.7; }
+.side-note { font-size:.78rem; opacity:.75; border-top:1px solid rgba(255,255,255,.15);
+  padding-top:.8rem; margin-top:1.2rem; }
+.page-head { display:flex; justify-content:space-between; align-items:flex-end; gap:1rem;
+  border-bottom:1px solid var(--line); padding-bottom:.9rem; margin-bottom:1.2rem; }
+.page-head h1 { font-size:1.75rem; margin:0; padding:0; color:var(--ink); font-weight:700; }
+.page-head p { margin:.25rem 0 0; color:var(--muted); font-size:.95rem; }
+.disclaimer { background:#fff7e6; color:#8a5a00; border:1px solid #f5d9a8; border-radius:999px;
+  padding:.3rem .8rem; font-size:.8rem; font-weight:600; white-space:nowrap; }
+.card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:1.1rem 1.3rem;
+  box-shadow:0 1px 2px rgba(16,24,40,.04); margin-bottom:1rem; }
+.card h4 { margin:.2rem 0 .4rem; color:var(--brand); }
+.okpi { display:block; background:#fff; border:1px solid var(--line); border-radius:12px;
+  padding:.85rem 1rem; box-shadow:0 1px 2px rgba(16,24,40,.04); margin-bottom:1rem; min-height:88px; }
+.okpi .v { display:block; font-size:1.6rem; font-weight:700; color:var(--ink); line-height:1.25; }
+.okpi .l { display:block; font-size:.76rem; color:var(--muted); text-transform:uppercase;
+  letter-spacing:.03em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.okpi.high { border-left:4px solid #c62828; } .okpi.defer { border-left:4px solid #e69500; }
+.okpi.low { border-left:4px solid #2e7d32; } .okpi.blue { border-left:4px solid var(--brand); }
+.prow { display:grid; grid-template-columns: 2.4fr 1.6fr .8fr 1.6fr 1.6fr .9fr; gap:.8rem;
+  align-items:center; padding:.75rem 1rem; background:#fff; border:1px solid var(--line);
+  border-radius:12px; font-size:.92rem; color:var(--ink); transition:all .12s ease; }
+.prow.phead { background:transparent; border:none; color:var(--muted); font-size:.75rem;
+  text-transform:uppercase; letter-spacing:.04em; padding:.2rem 1rem; }
+.pcell { display:flex; align-items:center; gap:.7rem; line-height:1.25; }
+.avatar.sm { width:36px; height:36px; font-size:.85rem; flex:none; }
+.prow .go { color:var(--brand); font-weight:600; text-align:right; }
+[class*="st-key-ptrow_"] { position:relative; gap:0 !important; margin-bottom:-.6rem; }
+[class*="st-key-ptrow_"] .prow { margin-bottom:.6rem; }
+[class*="st-key-ptrow_"] [data-testid="stElementContainer"]:has(.stButton) {
+  position:absolute; inset:0; z-index:3; margin:0; }
+[class*="st-key-ptrow_"] [data-testid="stElementContainer"]:has(.stButton) *,
+[class*="st-key-ptrow_"] [data-testid="stElementContainer"]:has(.stButton) {
+  width:100% !important; max-width:none !important; height:100% !important; }
+[class*="st-key-ptrow_"] .stButton button { opacity:0; cursor:pointer; }
+[class*="st-key-ptrow_"]:hover .prow { border-color:#93b4d6; box-shadow:0 4px 14px rgba(15,76,129,.10);
+  transform:translateY(-1px); }
+.day { margin:1rem 0 .45rem; font-weight:700; color:var(--ink); font-size:.95rem; }
+.day span { color:var(--muted); font-weight:500; font-size:.85rem; margin-left:.4rem; }
+.section-title { font-size:1.15rem; font-weight:700; color:var(--ink); }
+.section-title .count { background:#e8f1fb; color:var(--brand); border-radius:999px;
+  padding:.05rem .55rem; font-size:.85rem; margin-left:.3rem; }
+.section-sub { color:var(--muted); font-size:.9rem; margin:.3rem 0 .6rem; }
+.empty { border:1.5px dashed #cbd5e1; border-radius:14px; padding:2.2rem; text-align:center;
+  color:var(--muted); background:#fff; margin:1rem 0; }
+.profile { display:flex; align-items:center; gap:1rem; }
+.avatar { width:56px; height:56px; border-radius:50%; background:#e8f1fb; color:var(--brand);
+  display:flex; align-items:center; justify-content:center; font-weight:700; font-size:1.2rem; }
+.who { flex:1; } .pname { font-size:1.35rem; font-weight:700; color:var(--ink); }
+.pmeta { color:var(--muted); font-size:.88rem; } .pnotes { font-size:.88rem; margin-top:.2rem; }
+.pid { font-family:ui-monospace,monospace; font-size:.76rem; color:#475569; background:#f1f5f9;
+  padding:.05rem .4rem; border-radius:6px; }
+.latest { text-align:right; } .latest .lbl { font-size:.75rem; color:var(--muted);
+  text-transform:uppercase; margin-bottom:.25rem; }
+.chip { display:inline-block; padding:.28rem .75rem; border-radius:999px; font-weight:600;
+  font-size:.85rem; }
+.chip-high { background:#fdecea; color:#b71c1c; } .chip-low { background:#e8f5e9; color:#1b5e20; }
+.chip-defer { background:#fff4e0; color:#a35f00; } .chip-none { background:#f1f5f9; color:#64748b; }
+.risk { border-radius:14px; padding:1.1rem 1.3rem; color:#fff; display:flex;
+  justify-content:space-between; align-items:center; gap:1rem; margin-bottom:.8rem; }
+.risk .big { font-size:1.55rem; font-weight:700; } .risk .small { opacity:.9; font-size:.9rem; }
+.risk .pct { font-size:2.1rem; font-weight:800; text-align:right; line-height:1; }
+.risk .pctl { font-size:.75rem; opacity:.9; text-align:right; }
+.bar { height:10px; background:#e5e7eb; border-radius:999px; position:relative; margin:.4rem 0 1rem; }
+.bar .fill { height:10px; border-radius:999px; }
+.bar .mark { position:absolute; top:-4px; width:2px; height:18px; background:#111827; left:50%; }
+.stTabs [data-baseweb="tab-list"] { gap:.4rem; border-bottom:1px solid var(--line); }
+.stTabs [data-baseweb="tab"] { padding:.5rem .9rem; font-weight:600; }
+div[data-testid="stDataFrame"] { border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+.stButton button, .stDownloadButton button { border-radius:8px; font-weight:600; }
+</style>
+"""
+
+
+def page_header(title, subtitle):
+    st.markdown(f"<div class='page-head'><div><h1>{title}</h1><p>{subtitle}</p></div>"
+                f"<span class='disclaimer'>⚠ {C.DISCLAIMER}</span></div>",
+                unsafe_allow_html=True)
+
+
+def kpi(col, label, value, tone="blue"):
+    col.markdown(f"<div class='okpi {tone}'><div class='l'>{label}</div>"
+                 f"<div class='v'>{value}</div></div>", unsafe_allow_html=True)
+
+
+PAGES = {"Patients": page_patients, "Quick check": page_quick,
+         "Model performance": page_performance, "About": page_about}
+ICONS = {"Patients": "👥", "Quick check": "⚡", "Model performance": "📊", "About": "ℹ️"}
 
 
 def main():
-    st.title("Ovarian tumour risk: benign vs malignant")
-    st.error(C.DISCLAIMER)
-    tab0, tab1, tab2 = st.tabs(["Patient space", "Quick prediction", "Model performance"])
-    with tab0:
-        patient_space_tab()
-    with tab1:
-        result = prediction_tab()
-    with tab2:
-        performance_tab()
-    st.error(C.DISCLAIMER)
-    return result
+    st.markdown(CSS, unsafe_allow_html=True)
+    with st.sidebar:
+        st.markdown("<div class='brand'><div class='logo'>OR</div><div><div class='t1'>"
+                    "Ovarian Risk</div><div class='t2'>Benign vs malignant · AI demo</div>"
+                    "</div></div>", unsafe_allow_html=True)
+        if st.query_params.get("pid") and "nav" not in st.session_state:
+            st.session_state["nav"] = "Patients"
+        page = st.radio("Navigation", list(PAGES), key="nav", label_visibility="collapsed",
+                        format_func=lambda p: f"{ICONS[p]}   {p}")
+        st.markdown(f"<div class='side-note'><b>{C.DISCLAIMER}</b><br>Model: 25 XGBoost "
+                    f"ensemble trained on 279 real patients (Lu et al.). Results on screen are "
+                    f"for research and demonstration only.</div>", unsafe_allow_html=True)
+    if page != "Patients" and "pid" in st.query_params:
+        del st.query_params["pid"]
+    return PAGES[page]()
 
 
 main()
