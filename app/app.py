@@ -73,7 +73,7 @@ def number_or_none(v):
 def patient_inputs(base: dict, key: str) -> dict:
     """Editable inputs. Blank = missing (NaN)."""
     vals = {}
-    st.subheader("Key features")
+    st.markdown("<div class='mini-title'>Key test values</div>", unsafe_allow_html=True)
     cols = st.columns(4)
     for i, f in enumerate(KEY_FEATURES):
         with cols[i % 4]:
@@ -100,9 +100,14 @@ def patient_inputs(base: dict, key: str) -> dict:
 
 def waterfall_figure(result):
     plt.figure()
-    shap.plots.waterfall(result["shap_explanation"], max_display=12, show=False)
+    shap.plots.waterfall(result["shap_explanation"], max_display=9, show=False)
     fig = plt.gcf()
-    fig.suptitle("SHAP, single XGBoost model (log-odds)", y=1.02)
+    fig.set_size_inches(6.4, 3.9)
+    for ax in fig.axes:
+        ax.tick_params(labelsize=8)
+        for t in ax.texts:
+            t.set_fontsize(7.5)
+    fig.suptitle("Why: SHAP, single XGBoost model (log-odds)", fontsize=9, y=0.995)
     return fig
 
 
@@ -120,10 +125,11 @@ def show_result(r):
 </div>
 <div class='bar'><div class='fill' style='width:{r['p'] * 100:.1f}%;background:{colour}'></div>
 <div class='mark' title='0.5 threshold'></div></div>""", unsafe_allow_html=True)
-    c1, c2, c3 = st.columns(3)
-    c1.metric("p (ensemble mean)", f"{r['p']:.3f}")
-    c2.metric("s (model disagreement)", f"{r['s']:.3f}")
-    c3.metric("tau / s_max", f"{r['tau']:.2f} / {r['s_max']:.3f}")
+    st.markdown(f"<div class='stats'><div><span>p (ensemble mean)</span><b>{r['p']:.3f}</b></div>"
+                f"<div><span>s (model disagreement)</span><b>{r['s']:.3f}</b></div>"
+                f"<div><span>tau / s_max</span><b>{r['tau']:.2f} / {r['s_max']:.3f}</b></div>"
+                f"<div><span>Missing values</span><b>{len(r['missing'])}</b></div></div>",
+                unsafe_allow_html=True)
     reasons = []
     if max(r["p"], 1 - r["p"]) < r["tau"]:
         reasons.append(f"max(p, 1-p) = {max(r['p'], 1 - r['p']):.3f} < tau")
@@ -141,9 +147,12 @@ def show_result(r):
         st.warning(f"The SHAP plot explains the single XGBoost model (p = {r['xgb_p']:.3f}), "
                    f"which puts this patient in a different class from the 25-model ensemble "
                    f"(p = {r['p']:.3f}).")
-    st.pyplot(waterfall_figure(r), clear_figure=True)
-    st.caption(f"Single XGBoost p = {r['xgb_p']:.3f}. Missing features: "
-               f"{', '.join(r['missing']) or 'none'}.")
+
+
+def explain_view(r):
+    st.pyplot(waterfall_figure(r), clear_figure=True, width="stretch", dpi=180)
+    st.caption(f"Red bars push towards malignant, blue towards benign. Single XGBoost "
+               f"p = {r['xgb_p']:.3f}. Missing: {', '.join(r['missing']) or 'none'}.")
 
 
 def get_device():
@@ -157,7 +166,7 @@ def oled_svg(state, scale=3):
     """Draw the 128x64 OLED from the device state (blank if none)."""
     w, h = OLED_W * scale, OLED_H * scale
     parts = [f"<svg width='{w}' height='{h}' viewBox='0 0 {OLED_W} {OLED_H}' "
-             f"xmlns='http://www.w3.org/2000/svg' style='background:#000;border:6px solid #1a1a2e;"
+             f"xmlns='http://www.w3.org/2000/svg' style='background:#000;border:5px solid #1a1a2e;"
              f"border-radius:4px'>", f"<rect width='{OLED_W}' height='{OLED_H}' fill='#000'/>"]
     if state is not None:
         for x, y, size, text in state.oled:
@@ -171,16 +180,15 @@ def oled_svg(state, scale=3):
 
 def led_svg(state):
     r, g, b = (state.r, state.g, state.b) if state else (40, 40, 40)
-    glow = f"filter: drop-shadow(0 0 14px rgb({r},{g},{b}));" if state else ""
-    return (f"<svg width='70' height='70' style='{glow}'><circle cx='35' cy='35' r='26' "
+    glow = f"filter: drop-shadow(0 0 10px rgb({r},{g},{b}));" if state else ""
+    return (f"<svg width='56' height='56' style='{glow}'><circle cx='28' cy='28' r='20' "
             f"fill='rgb({r},{g},{b})' stroke='#444' stroke-width='3'/></svg>")
 
 
 def device_panel(result):
     dev = get_device()
     st.subheader("Virtual device")
-    st.caption("No hardware. A software ESP32 stand-in using the same serial protocol. "
-               "Everything below is drawn from the device's STATE reply.")
+    st.caption("Software ESP32 stand-in, same serial protocol. Drawn only from the STATE reply.")
     c1, c2 = st.columns(2)
     if c1.button("Connect", disabled=dev.connected, width='stretch', key="dev_connect"):
         dev.connect()
@@ -200,25 +208,26 @@ def device_panel(result):
             st.session_state["last_sent"] = msg
 
     state = dev.read_state()
-    st.markdown(f"**Status:** {'Connected (virtual)' if dev.connected else 'Disconnected'}")
-    st.markdown("**OLED 128x64**", help="Exact text the board shows")
-    st.markdown(oled_svg(state), unsafe_allow_html=True)
-    l1, l2 = st.columns([1, 3])
-    with l1:
-        st.markdown("**RGB LED**")
+    st.caption(f"Status: {'🟢 Connected (virtual)' if dev.connected else '⚪ Disconnected'}")
+    o, g = st.columns([1.15, 1])
+    with o:
+        st.markdown("<div class='mini-title'>OLED 128×64</div>", unsafe_allow_html=True)
+        st.markdown(oled_svg(state, scale=2), unsafe_allow_html=True)
+    with g:
+        st.markdown("<div class='mini-title'>RGB LED</div>", unsafe_allow_html=True)
         st.markdown(led_svg(state), unsafe_allow_html=True)
-    with l2:
-        st.markdown("**GPIO**")
-        if state:
-            rows = [{"GPIO": pin, "LED": v["colour"], "duty": v["duty"], "level": v["level"],
-                     "avg V": v["volts"]} for pin, v in state.gpio.items()]
-        else:
-            rows = [{"GPIO": pin, "LED": c, "duty": 0, "level": "LOW", "avg V": 0.0}
-                    for pin, c in ((25, "R"), (26, "G"), (27, "B"))]
-        st.dataframe(pd.DataFrame(rows), hide_index=True, width='stretch')
-    st.markdown("**Serial log** (TX = app to device, RX = device to app)")
+    if state:
+        rows = [{"GPIO": pin, "LED": v["colour"], "duty": v["duty"], "level": v["level"],
+                 "avg V": v["volts"]} for pin, v in state.gpio.items()]
+    else:
+        rows = [{"GPIO": pin, "LED": c, "duty": 0, "level": "LOW", "avg V": 0.0}
+                for pin, c in ((25, "R"), (26, "G"), (27, "B"))]
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=142)
     lines = [f"{e.time} {e.direction}  {e.text}" for e in dev.log[-20:]]
-    st.code("\n".join(lines) or "(empty)", language=None)
+    st.markdown("<div class='mini-title'>Serial log (TX app→device, RX device→app)</div>",
+                unsafe_allow_html=True)
+    with st.container(height=96, border=False):
+        st.code("\n".join(lines[::-1]) or "(empty)", language=None)
     st.session_state["device_state"] = state
 
 
@@ -287,7 +296,7 @@ def class_report(y, pred) -> pd.DataFrame:
 def accuracy_figure(t2, t3):
     models = list(t3["model"])
     x = np.arange(len(models))
-    fig, ax = plt.subplots(figsize=(7, 4))
+    fig, ax = plt.subplots(figsize=(7.5, 3.5))
     cv = t2.set_index("model").loc[models]
     ax.bar(x - 0.2, cv["accuracy_mean"], 0.4, yerr=cv["accuracy_sd"], capsize=4,
            label="5x5 CV accuracy (279 dev., mean ± SD)", color="#90caf9")
@@ -327,48 +336,55 @@ def performance_tab():
     kpi(k[4], "Referred (unsure)", f"{n_def} / 70", "defer")
     st.caption("Ensemble on the 70 hold-out patients, threshold 0.5. Real data: Lu et al. "
                "public dataset, 349 patients; models trained on 279. No synthetic data.")
-    choice = st.radio("Model", ["Ensemble (used for the decision)", "XGBoost", "RF", "SVM", "DNN"],
-                      horizontal=True, key="perf_model")
-    if choice.startswith("Ensemble"):
-        y, p = ens["y"].to_numpy(), ens["p"].to_numpy()
-    else:
-        y, p = preds["y"].to_numpy(), preds[choice].to_numpy()
-    pred = (p >= 0.5).astype(int)
-    from sklearn.metrics import confusion_matrix
-    cm = confusion_matrix(y, pred, labels=[0, 1])
-    c1, c2 = st.columns([1, 1], gap="large")
-    with c1:
-        st.markdown("**Confusion matrix (hold-out, threshold 0.5)**")
-        st.pyplot(confusion_figure(cm, f"{choice.split(' (')[0]}, n = 70"), clear_figure=True)
-    with c2:
-        st.markdown("**Classification report**")
-        st.dataframe(class_report(y, pred), hide_index=True, width='stretch')
-        tn, fp, fn, tp = cm.ravel()
-        st.caption(f"TP {tp}, FN {fn}, FP {fp}, TN {tn}. Malignant = positive.")
+    tab_cm, tab_acc, tab_roc = st.tabs(["Confusion matrix", "Accuracy by model",
+                                        "ROC & risk-coverage"])
+    with tab_cm:
+        choice = st.radio("Model", ["Ensemble (used for the decision)", "XGBoost", "RF", "SVM",
+                                    "DNN"], horizontal=True, key="perf_model",
+                          label_visibility="collapsed")
         if choice.startswith("Ensemble"):
-            n_def = int((ens["decision"] == "Further Medical Evaluation Required").sum())
-            st.info(f"With the uncertainty rule, {n_def} of 70 patients get "
-                    f"'Further Medical Evaluation Required' instead of a label.")
-    st.markdown("**Accuracy graph**")
-    st.pyplot(accuracy_figure(t2, t3), clear_figure=True)
-    r1, r2 = st.columns(2, gap="large")
-    with r1:
-        st.markdown("**ROC curves (hold-out)**")
-        roc = C.FIGURES_DIR / "fig2_roc.png"
-        if roc.exists():
-            st.image(str(roc), width='stretch')
-    with r2:
-        st.markdown("**Risk-coverage (ensemble, hold-out)**")
-        show = rc[["tau", "retained", "deferred", "accuracy_retained"]].rename(
-            columns={"accuracy_retained": "accuracy on kept"}).round(3)
-        st.dataframe(show, hide_index=True, width='stretch')
-        st.caption("Higher tau defers more patients and makes fewer mistakes on the rest.")
+            y, p = ens["y"].to_numpy(), ens["p"].to_numpy()
+        else:
+            y, p = preds["y"].to_numpy(), preds[choice].to_numpy()
+        pred = (p >= 0.5).astype(int)
+        from sklearn.metrics import confusion_matrix
+        cm = confusion_matrix(y, pred, labels=[0, 1])
+        c1, c2 = st.columns([1, 1.25], gap="large")
+        with c1:
+            st.pyplot(confusion_figure(cm, f"{choice.split(' (')[0]}, hold-out n = 70"),
+                      clear_figure=True, width=380, dpi=220)
+        with c2:
+            st.markdown("<div class='mini-title'>Classification report</div>",
+                        unsafe_allow_html=True)
+            st.dataframe(class_report(y, pred), hide_index=True, width="stretch")
+            tn, fp, fn, tp = cm.ravel()
+            st.caption(f"TP {tp}, FN {fn}, FP {fp}, TN {tn}. Malignant = positive.")
+            if choice.startswith("Ensemble"):
+                n_def = int((ens["decision"] == DEFER).sum())
+                st.info(f"With the uncertainty rule, {n_def} of 70 patients get "
+                        f"'Further Medical Evaluation Required' instead of a label.")
+    with tab_acc:
+        st.pyplot(accuracy_figure(t2, t3), clear_figure=True, width=760, dpi=200)
+    with tab_roc:
+        r1, r2 = st.columns([1, 1.1], gap="large")
+        with r1:
+            roc = C.FIGURES_DIR / "fig2_roc.png"
+            if roc.exists():
+                st.image(str(roc), width=360)
+        with r2:
+            st.markdown("<div class='mini-title'>Risk-coverage (ensemble, hold-out)</div>",
+                        unsafe_allow_html=True)
+            show = rc[["tau", "retained", "deferred", "accuracy_retained"]].rename(
+                columns={"accuracy_retained": "accuracy on kept"}).round(3)
+            st.dataframe(show, hide_index=True, width="stretch")
+            st.caption("Higher tau defers more patients and makes fewer mistakes on the rest.")
 
 
 def prediction_tab():
     samples = holdout_samples()
-    source = st.radio("Input", ["Hold-out sample patient", "Upload one-row CSV"], horizontal=True,
-                      key="quick_source")
+    t1, t2 = st.columns([1.2, 2.3], vertical_alignment="bottom")
+    source = t1.radio("Input", ["Hold-out sample patient", "Upload one-row CSV"],
+                      horizontal=True, key="quick_source", label_visibility="collapsed")
     base, key, recorded, name = {}, "none", None, "Uploaded patient"
     if source == "Hold-out sample patient":
         labels = [f"SUBJECT_ID {i} (recorded {r})" for i, r in
@@ -376,14 +392,15 @@ def prediction_tab():
         qp = st.query_params.get("patient")      # optional ?patient=<SUBJECT_ID> link
         ids = [str(i) for i in samples[C.ID_COL]]
         start = ids.index(qp) if qp in ids else 0
-        pick = st.selectbox("Hold-out patient (never used for training)", labels, index=start,
-                            key="holdout_pick")
+        pick = t2.selectbox("Hold-out patient (never used for training)", labels, index=start,
+                            key="holdout_pick", label_visibility="collapsed")
         row = samples.iloc[labels.index(pick)]
         base = row[features()].to_dict()
         key, recorded = f"s{row[C.ID_COL]}", row["recorded"]
         name = f"hold-out SUBJECT_ID {row[C.ID_COL]}"
     else:
-        up = st.file_uploader("CSV with one patient row and feature columns", type="csv")
+        up = t2.file_uploader("CSV with one patient row and feature columns", type="csv",
+                              label_visibility="collapsed")
         if up is None:
             return None
         df = pd.read_csv(up)
@@ -398,23 +415,30 @@ def prediction_tab():
         base = df.iloc[0].to_dict()
         key = f"u{abs(hash(up.name + str(up.size)))}"
 
-    vals = patient_inputs(base, key)
-    st.divider()
+    left, right = st.columns([1.05, 1], gap="large")
+    with left:
+        with st.container(border=True):
+            vals = patient_inputs(base, key)
+            if recorded:
+                st.caption(f"Recorded label for this hold-out patient: {recorded}. "
+                           f"Edit any value to see the result change.")
     result = predict(vals)
     st.session_state["last_result"] = result
-    left, right = st.columns([3, 2], gap="large")
-    with left:
-        show_result(result)
-        if recorded:
-            st.caption(f"Recorded label for this hold-out patient: {recorded}.")
-        report = patient_report(result, vals, recorded, name)
-        st.session_state["last_report"] = report
-        with st.expander("Patient report (text)", expanded=True):
-            st.text(report)
+    report = patient_report(result, vals, recorded, name)
+    st.session_state["last_report"] = report
+    with right:
+        tr, te, td, tp = st.tabs(["Result", "Why (SHAP)", "Virtual device", "Report"])
+        with tr:
+            show_result(result)
+        with te:
+            explain_view(result)
+        with td:
+            device_panel(result)
+        with tp:
+            with st.container(height=330, border=False):
+                st.text(report)
             st.download_button("Download report (.txt)", report,
                                file_name="ovarian_risk_report.txt", mime="text/plain")
-    with right:
-        device_panel(result)
     return result
 
 
@@ -518,7 +542,10 @@ def page_patients():
 
 def patients_list(store, feats):
     patients = store.list_patients()
-    top_l, top_r = st.columns([4, 1], vertical_alignment="bottom")
+    top_l, top_m, top_r = st.columns([3.2, 1.3, 1], vertical_alignment="bottom")
+    top_m.download_button("⬇ Upload template", template_csv(feats),
+                          file_name="patient_upload_template.csv", mime="text/csv",
+                          key="tmpl_dl", width="stretch")
     with top_r:
         if st.button("＋ New patient", type="primary", width="stretch", key="new_patient_btn"):
             new_patient_dialog()
@@ -530,9 +557,6 @@ def patients_list(store, feats):
         st.markdown("<div class='empty'><b>No patients yet</b><br>Click <b>＋ New patient</b> to "
                     "create the first one, then upload a CSV or Excel file of test results."
                     "</div>", unsafe_allow_html=True)
-        st.download_button("Download upload template (.csv)", template_csv(feats),
-                           file_name="patient_upload_template.csv", mime="text/csv",
-                           key="tmpl_dl")
         return
 
     n_rec = sum(p.get("records", 0) for p in patients)
@@ -553,6 +577,9 @@ def patients_list(store, feats):
                        label_visibility="collapsed")
     order = f3.selectbox("Sort", ["Newest first", "Oldest first", "Name A-Z", "Last activity"],
                          key="pt_sort", label_visibility="collapsed")
+    if st.session_state.get("pt_sig") != (q, day, order):
+        st.session_state["pt_sig"] = (q, day, order)
+        st.session_state["pt_page"] = 1
     if q:
         patients = [p for p in patients if q in p["name"].lower() or q in p["id"].lower()]
     if day != "All dates":
@@ -587,6 +614,12 @@ def patients_list(store, feats):
                 _open(p["id"])
                 st.rerun()
 
+    pages = max(1, -(-len(patients) // PAGE_SIZE))
+    page = min(max(st.session_state.get("pt_page", 1), 1), pages)
+    st.session_state["pt_page"] = page
+    total = len(patients)
+    first = (page - 1) * PAGE_SIZE
+    patients = patients[first:first + PAGE_SIZE]
     if order in ("Newest first", "Oldest first"):
         groups = {}
         for p in patients:
@@ -599,10 +632,16 @@ def patients_list(store, feats):
     else:
         for p in patients:
             row(p)
-    st.write("")
-    st.download_button("Download upload template (.csv)", template_csv(feats),
-                       file_name="patient_upload_template.csv", mime="text/csv",
-                       key="tmpl_dl")
+    if pages > 1:
+        c0, c1, c2, c3 = st.columns([7, .8, 1, .8], vertical_alignment="center")
+        c0.caption(f"Showing {first + 1}–{first + len(patients)} of {total} patients")
+        if c1.button("‹ Prev", key="pt_prev", disabled=page == 1, width="stretch"):
+            st.session_state["pt_page"] = page - 1
+            st.rerun()
+        c2.markdown(f"<div class='pager'>Page {page} of {pages}</div>", unsafe_allow_html=True)
+        if c3.button("Next ›", key="pt_next", disabled=page == pages, width="stretch"):
+            st.session_state["pt_page"] = page + 1
+            st.rerun()
 
 
 def patient_page(store, feats, pid):
@@ -624,13 +663,11 @@ def patient_page(store, feats, pid):
   <div class='who'><div class='pname'>{prof['name']}</div>
     <div class='pmeta'><span class='pid'>{prof['id']}</span> · {' · '.join(meta)}</div>
     {f"<div class='pnotes'>{prof['notes']}</div>" if prof.get('notes') else ''}</div>
+  <div class='pstat'><span>Records</span><b>{len(recs)}</b></div>
+  <div class='pstat'><span>Predictions</span><b>{len(hist)}</b></div>
+  <div class='pstat'><span>Latest p</span><b>{f"{hist['p'].iloc[-1] * 100:.1f}%" if len(hist) else "—"}</b></div>
   <div class='latest'><div class='lbl'>Latest result</div>{risk_chip(last)}</div>
 </div>""", unsafe_allow_html=True)
-    k = st.columns(3)
-    kpi(k[0], "Test records", len(recs))
-    kpi(k[1], "Predictions", len(hist))
-    kpi(k[2], "Latest malignancy probability",
-        f"{hist['p'].iloc[-1] * 100:.1f}%" if len(hist) else "—")
 
     t_an, t_up, t_rec, t_hist = st.tabs(["Analyse", "Upload data", "Records",
                                          f"History ({len(hist)})"])
@@ -671,7 +708,7 @@ def patient_page(store, feats, pid):
         else:
             show = recs[["record_id", "uploaded_at", "source_file"] + KEY_FEATURES].copy()
             show["missing values"] = recs[feats].isna().sum(axis=1)
-            st.dataframe(show, hide_index=True, width="stretch")
+            st.dataframe(show, hide_index=True, width="stretch", height=300)
     with t_hist:
         if hist.empty:
             st.info("No predictions yet.")
@@ -679,7 +716,7 @@ def patient_page(store, feats, pid):
             h = hist.iloc[::-1].copy()
             h["p"] = (h["p"] * 100).round(1).astype(str) + "%"
             st.dataframe(h.rename(columns={"p": "malignancy p", "s": "disagreement s"}),
-                         hide_index=True, width="stretch")
+                         hide_index=True, width="stretch", height=300)
     with t_an:
         if msg:
             st.success(msg[0])
@@ -688,30 +725,37 @@ def patient_page(store, feats, pid):
         if recs.empty:
             st.info("This patient has no test records yet. Open **Upload data** to add a file.")
             return
-        c1, c2 = st.columns([3, 1.3], vertical_alignment="bottom")
-        rid = c1.selectbox("Record to analyse", recs["record_id"].tolist(),
-                           index=len(recs) - 1, key=f"rec_{pid}",
-                           format_func=lambda r: f"{r}  ·  uploaded "
-                           f"{_date(recs.set_index('record_id').loc[r, 'uploaded_at'], '%d %b %Y, %H:%M')}")
-        if c2.button("Run prediction", type="primary", key=f"run_{pid}", width="stretch"):
-            row = store.record(pid, rid)
-            vals = {f: (np.nan if pd.isna(row.get(f)) else float(row.get(f))) for f in feats}
-            res = predict(vals)
-            store.save_prediction(pid, rid, res)
-            st.session_state["patient_result"] = (pid, rid, res, vals)
-            st.rerun()
-        pr = st.session_state.get("patient_result")
-        if pr and pr[0] == pid:
-            _, prid, res, vals = pr
-            st.markdown(f"<div class='section-sub'>Result for record <b>{prid}</b> "
-                        f"(saved to history)</div>", unsafe_allow_html=True)
-            show_result(res)
-            rep = patient_report(res, vals, None, f"{pid} {prof['name']}, record {prid}")
-            st.download_button("Download report (.txt)", rep,
-                               file_name=f"{pid}_{prid}_report.txt", mime="text/plain",
-                               key=f"rep_{pid}_{prid}")
-        else:
-            st.caption("Choose a record and click Run prediction. Each run is saved to History.")
+        al, ar = st.columns([1, 1.05], gap="large")
+        with al:
+            c1, c2 = st.columns([2.2, 1], vertical_alignment="bottom")
+            rid = c1.selectbox("Record to analyse", recs["record_id"].tolist(),
+                               index=len(recs) - 1, key=f"rec_{pid}",
+                               format_func=lambda r: f"{r}  ·  uploaded "
+                               f"{_date(recs.set_index('record_id').loc[r, 'uploaded_at'], '%d %b %Y, %H:%M')}")
+            if c2.button("Run prediction", type="primary", key=f"run_{pid}", width="stretch"):
+                row = store.record(pid, rid)
+                vals = {f: (np.nan if pd.isna(row.get(f)) else float(row.get(f))) for f in feats}
+                res = predict(vals)
+                store.save_prediction(pid, rid, res)
+                st.session_state["patient_result"] = (pid, rid, res, vals)
+                st.rerun()
+            pr = st.session_state.get("patient_result")
+            if pr and pr[0] == pid:
+                _, prid, res, vals = pr
+                show_result(res)
+                rep = patient_report(res, vals, None, f"{pid} {prof['name']}, record {prid}")
+                st.download_button(f"Download report for {prid} (.txt)", rep,
+                                   file_name=f"{pid}_{prid}_report.txt", mime="text/plain",
+                                   key=f"rep_{pid}_{prid}")
+            else:
+                st.caption("Choose a record and click Run prediction. Each run is saved to "
+                           "History.")
+        with ar:
+            if pr and pr[0] == pid:
+                explain_view(pr[2])
+            else:
+                st.markdown("<div class='empty'>The explanation chart appears here after a "
+                            "prediction.</div>", unsafe_allow_html=True)
 
 
 def page_quick():
@@ -764,52 +808,77 @@ guessing. Otherwise it reports <b>High risk</b> or <b>Low risk</b>.</li>
 CSS = """
 <style>
 :root { --brand:#0f4c81; --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; --bg:#f5f7fb; }
-.block-container { padding-top: 1.6rem; padding-bottom: 3rem; max-width: 1320px; }
+.block-container { padding: 1rem 2rem 1rem; max-width: 1500px; }
+html { font-size: 14px; }
+[data-testid="stSidebar"] { min-width: 210px !important; max-width: 210px !important; }
+[data-testid="stSidebarContent"] { padding-top: .4rem; }
+[data-testid="stVerticalBlock"] { gap: .6rem; }
+[data-testid="stMarkdownContainer"] p { margin-bottom: .2rem; }
+.stTextInput input, .stNumberInput input, [data-baseweb="select"] > div {
+  min-height: 2.1rem; padding-top: .2rem; padding-bottom: .2rem; font-size: .92rem; }
+[data-testid="stWidgetLabel"] p { font-size: .8rem !important; color: #4b5563; }
+.stButton button, .stDownloadButton button { min-height: 2.1rem; padding: .15rem .8rem;
+  font-size: .9rem; }
+h3, [data-testid="stHeading"] h3 { font-size: 1.05rem !important; padding: .2rem 0 !important; }
+[data-testid="stAlert"] { padding: .45rem .8rem; font-size: .88rem; }
+[data-testid="stAlert"] p { font-size: .88rem; }
+[data-testid="stCaptionContainer"] { font-size: .8rem; }
+[data-testid="stExpander"] summary { padding: .35rem .8rem; font-size: .88rem; }
+.mini-title { font-size: .75rem; font-weight: 700; color: #4b5563; text-transform: uppercase;
+  letter-spacing: .04em; margin: .1rem 0 .25rem; }
+.stats { display:grid; grid-template-columns: repeat(4, 1fr); gap:.5rem; margin:.2rem 0 .5rem; }
+.stats div { background:#fff; border:1px solid var(--line); border-radius:10px; padding:.4rem .6rem; }
+.stats span { display:block; font-size:.7rem; color:var(--muted); text-transform:uppercase; }
+.stats b { font-size:1.05rem; color:var(--ink); }
+.pstat { text-align:center; padding:0 .9rem; border-left:1px solid var(--line); }
+.pstat span { display:block; font-size:.7rem; color:var(--muted); text-transform:uppercase; }
+.pstat b { font-size:1.1rem; color:var(--ink); }
+.pager { text-align:center; color:var(--muted); font-size:.85rem; }
 [data-testid="stToolbar"] { visibility: hidden; height: 0; }
 header[data-testid="stHeader"] { background: transparent; }
 [data-testid="stSidebar"] { background: #0b2540; }
 [data-testid="stSidebar"] * { color: #e6edf5 !important; }
-[data-testid="stSidebar"] [role="radiogroup"] label { padding: .55rem .7rem; border-radius: 8px;
+[data-testid="stSidebar"] [role="radiogroup"] label { padding: .4rem .6rem; border-radius: 8px;
   margin-bottom: 2px; width: 100%; }
 [data-testid="stSidebar"] [role="radiogroup"] label:hover { background: rgba(255,255,255,.07); }
 [data-testid="stSidebar"] [data-testid="stRadioOption"][data-selected="true"] {
   background: rgba(255,255,255,.14); }
 [data-testid="stSidebar"] [data-testid="stRadioOption"] > div > div:first-child { display: none; }
 [data-testid="stSidebar"] [data-testid="stRadioOption"] p { font-size: .98rem; font-weight: 500; }
-.brand { display:flex; align-items:center; gap:.65rem; margin:.2rem 0 1.4rem; }
+.brand { display:flex; align-items:center; gap:.6rem; margin:0 0 1rem; }
 .brand .logo { width:38px; height:38px; border-radius:10px; background:#e8f1fb;
   color:#0f4c81 !important; display:flex; align-items:center; justify-content:center;
   font-weight:800; font-size:1.05rem; }
 .brand .t1 { font-weight:700; font-size:1.02rem; line-height:1.1; }
 .brand .t2 { font-size:.78rem; opacity:.7; }
-.side-note { font-size:.78rem; opacity:.75; border-top:1px solid rgba(255,255,255,.15);
+.side-note { font-size:.72rem; opacity:.75; border-top:1px solid rgba(255,255,255,.15);
   padding-top:.8rem; margin-top:1.2rem; }
 .page-head { display:flex; justify-content:space-between; align-items:flex-end; gap:1rem;
-  border-bottom:1px solid var(--line); padding-bottom:.9rem; margin-bottom:1.2rem; }
-.page-head h1 { font-size:1.75rem; margin:0; padding:0; color:var(--ink); font-weight:700; }
-.page-head p { margin:.25rem 0 0; color:var(--muted); font-size:.95rem; }
+  border-bottom:1px solid var(--line); padding-bottom:.55rem; margin-bottom:.4rem; }
+.page-head h1 { font-size:1.35rem; margin:0; padding:0; color:var(--ink); font-weight:700; }
+.page-head p { margin:.1rem 0 0; color:var(--muted); font-size:.85rem; }
 .disclaimer { background:#fff7e6; color:#8a5a00; border:1px solid #f5d9a8; border-radius:999px;
   padding:.3rem .8rem; font-size:.8rem; font-weight:600; white-space:nowrap; }
-.card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:1.1rem 1.3rem;
+.card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:.75rem 1rem;
   box-shadow:0 1px 2px rgba(16,24,40,.04); margin-bottom:1rem; }
 .card h4 { margin:.2rem 0 .4rem; color:var(--brand); }
 .okpi { display:block; background:#fff; border:1px solid var(--line); border-radius:12px;
-  padding:.85rem 1rem; box-shadow:0 1px 2px rgba(16,24,40,.04); margin-bottom:1rem; min-height:88px; }
-.okpi .v { display:block; font-size:1.6rem; font-weight:700; color:var(--ink); line-height:1.25; }
+  padding:.5rem .8rem; box-shadow:0 1px 2px rgba(16,24,40,.04); margin-bottom:.2rem; }
+.okpi .v { display:block; font-size:1.25rem; font-weight:700; color:var(--ink); line-height:1.25; }
 .okpi .l { display:block; font-size:.76rem; color:var(--muted); text-transform:uppercase;
   letter-spacing:.03em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .okpi.high { border-left:4px solid #c62828; } .okpi.defer { border-left:4px solid #e69500; }
 .okpi.low { border-left:4px solid #2e7d32; } .okpi.blue { border-left:4px solid var(--brand); }
 .prow { display:grid; grid-template-columns: 2.4fr 1.6fr .8fr 1.6fr 1.6fr .9fr; gap:.8rem;
-  align-items:center; padding:.75rem 1rem; background:#fff; border:1px solid var(--line);
-  border-radius:12px; font-size:.92rem; color:var(--ink); transition:all .12s ease; }
+  align-items:center; padding:.42rem .9rem; background:#fff; border:1px solid var(--line);
+  border-radius:10px; font-size:.86rem; color:var(--ink); transition:all .12s ease; }
 .prow.phead { background:transparent; border:none; color:var(--muted); font-size:.75rem;
   text-transform:uppercase; letter-spacing:.04em; padding:.2rem 1rem; }
 .pcell { display:flex; align-items:center; gap:.7rem; line-height:1.25; }
-.avatar.sm { width:36px; height:36px; font-size:.85rem; flex:none; }
+.avatar.sm { width:30px; height:30px; font-size:.75rem; flex:none; }
 .prow .go { color:var(--brand); font-weight:600; text-align:right; }
 [class*="st-key-ptrow_"] { position:relative; gap:0 !important; margin-bottom:-.6rem; }
-[class*="st-key-ptrow_"] .prow { margin-bottom:.6rem; }
+[class*="st-key-ptrow_"] .prow { margin-bottom:.45rem; }
 [class*="st-key-ptrow_"] [data-testid="stElementContainer"]:has(.stButton) {
   position:absolute; inset:0; z-index:3; margin:0; }
 [class*="st-key-ptrow_"] [data-testid="stElementContainer"]:has(.stButton) *,
@@ -818,18 +887,18 @@ header[data-testid="stHeader"] { background: transparent; }
 [class*="st-key-ptrow_"] .stButton button { opacity:0; cursor:pointer; }
 [class*="st-key-ptrow_"]:hover .prow { border-color:#93b4d6; box-shadow:0 4px 14px rgba(15,76,129,.10);
   transform:translateY(-1px); }
-.day { margin:1rem 0 .45rem; font-weight:700; color:var(--ink); font-size:.95rem; }
+.day { margin:.3rem 0 .3rem; font-weight:700; color:var(--ink); font-size:.95rem; }
 .day span { color:var(--muted); font-weight:500; font-size:.85rem; margin-left:.4rem; }
-.section-title { font-size:1.15rem; font-weight:700; color:var(--ink); }
+.section-title { font-size:1rem; font-weight:700; color:var(--ink); }
 .section-title .count { background:#e8f1fb; color:var(--brand); border-radius:999px;
   padding:.05rem .55rem; font-size:.85rem; margin-left:.3rem; }
 .section-sub { color:var(--muted); font-size:.9rem; margin:.3rem 0 .6rem; }
-.empty { border:1.5px dashed #cbd5e1; border-radius:14px; padding:2.2rem; text-align:center;
+.empty { border:1.5px dashed #cbd5e1; border-radius:12px; padding:1.4rem; text-align:center;
   color:var(--muted); background:#fff; margin:1rem 0; }
 .profile { display:flex; align-items:center; gap:1rem; }
-.avatar { width:56px; height:56px; border-radius:50%; background:#e8f1fb; color:var(--brand);
+.avatar { width:44px; height:44px; border-radius:50%; background:#e8f1fb; color:var(--brand);
   display:flex; align-items:center; justify-content:center; font-weight:700; font-size:1.2rem; }
-.who { flex:1; } .pname { font-size:1.35rem; font-weight:700; color:var(--ink); }
+.who { flex:1; } .pname { font-size:1.15rem; font-weight:700; color:var(--ink); }
 .pmeta { color:var(--muted); font-size:.88rem; } .pnotes { font-size:.88rem; margin-top:.2rem; }
 .pid { font-family:ui-monospace,monospace; font-size:.76rem; color:#475569; background:#f1f5f9;
   padding:.05rem .4rem; border-radius:6px; }
@@ -839,16 +908,16 @@ header[data-testid="stHeader"] { background: transparent; }
   font-size:.85rem; }
 .chip-high { background:#fdecea; color:#b71c1c; } .chip-low { background:#e8f5e9; color:#1b5e20; }
 .chip-defer { background:#fff4e0; color:#a35f00; } .chip-none { background:#f1f5f9; color:#64748b; }
-.risk { border-radius:14px; padding:1.1rem 1.3rem; color:#fff; display:flex;
-  justify-content:space-between; align-items:center; gap:1rem; margin-bottom:.8rem; }
-.risk .big { font-size:1.55rem; font-weight:700; } .risk .small { opacity:.9; font-size:.9rem; }
-.risk .pct { font-size:2.1rem; font-weight:800; text-align:right; line-height:1; }
+.risk { border-radius:12px; padding:.7rem 1rem; color:#fff; display:flex;
+  justify-content:space-between; align-items:center; gap:1rem; margin-bottom:.4rem; }
+.risk .big { font-size:1.25rem; font-weight:700; } .risk .small { opacity:.9; font-size:.9rem; }
+.risk .pct { font-size:1.7rem; font-weight:800; text-align:right; line-height:1; }
 .risk .pctl { font-size:.75rem; opacity:.9; text-align:right; }
-.bar { height:10px; background:#e5e7eb; border-radius:999px; position:relative; margin:.4rem 0 1rem; }
+.bar { height:10px; background:#e5e7eb; border-radius:999px; position:relative; margin:.3rem 0 .6rem; }
 .bar .fill { height:10px; border-radius:999px; }
 .bar .mark { position:absolute; top:-4px; width:2px; height:18px; background:#111827; left:50%; }
 .stTabs [data-baseweb="tab-list"] { gap:.4rem; border-bottom:1px solid var(--line); }
-.stTabs [data-baseweb="tab"] { padding:.5rem .9rem; font-weight:600; }
+.stTabs [data-baseweb="tab"] { padding:.3rem .8rem; font-weight:600; font-size:.9rem; }
 div[data-testid="stDataFrame"] { border:1px solid var(--line); border-radius:12px; overflow:hidden; }
 .stButton button, .stDownloadButton button { border-radius:8px; font-weight:600; }
 </style>
@@ -866,6 +935,7 @@ def kpi(col, label, value, tone="blue"):
                  f"<div class='v'>{value}</div></div>", unsafe_allow_html=True)
 
 
+PAGE_SIZE = 6
 PAGES = {"Patients": page_patients, "Quick check": page_quick,
          "Model performance": page_performance, "About": page_about}
 ICONS = {"Patients": "👥", "Quick check": "⚡", "Model performance": "📊", "About": "ℹ️"}

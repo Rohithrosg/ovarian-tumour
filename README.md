@@ -42,8 +42,11 @@ Full numbers and the paper comparison: `docs/comparison.md`. Choices not fixed b
 `docs/ASSUMPTIONS.md`.
 
 ## App views
-- **Layout:** left sidebar with four pages: Patients, Quick check, Model performance, About.
-- **Patients:** every patient by name, grouped by the date they were created, with search,
+- **Layout:** compact desktop layout; every page fits one screen (checked at 1366×768 and
+  1440×900), long content is split into tabs and page buttons instead of scrolling. Left
+  sidebar with four pages: Patients, Quick check, Model performance, About.
+  Screenshots: `docs/screenshots/app_*.png`.
+- **Patients:** every patient by name, grouped by the date they were created, 6 per page with Prev/Next, with search,
   date filter, sort, last upload and latest result. Click anywhere on a row to open that
   patient's own page (its own link, `?pid=P0001`); **All patients** returns to the list.
   The patient page has tabs: Analyse, Upload data, Records, History. Create a patient (code, year of birth, notes), upload a raw-data file

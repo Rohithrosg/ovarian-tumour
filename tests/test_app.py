@@ -163,3 +163,15 @@ def test_patients_list_open_back_search(tmp_path):
     assert any("PT-017" in m.value and "profile" in m.value for m in at.markdown)
     at = app(pid="P9999")                                # unknown patient -> list
     assert not at.exception and _listed(at) == [b, a]
+
+
+def test_patients_list_pages(tmp_path):
+    from src.patients import PatientStore
+    store = PatientStore(tmp_path / "patients")
+    ids = [store.create_patient(f"PT-{i:03d}") for i in range(8)]
+    at = app()
+    assert len(_listed(at)) == 6 and at.button(key="pt_prev").disabled
+    at.button(key="pt_next").click().run()
+    assert sorted(_listed(at)) == sorted(ids[:2])        # oldest two on page 2
+    at.button(key="pt_prev").click().run()
+    assert len(_listed(at)) == 6
