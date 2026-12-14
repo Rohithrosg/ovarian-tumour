@@ -20,6 +20,13 @@ LED_RGB = {"LOW": (0, 255, 0), "HIGH": (255, 0, 0), "DEFER": (255, 120, 0)}  # g
 PIN_R, PIN_G, PIN_B = 25, 26, 27
 OLED_W, OLED_H = 128, 64
 OLED_STATUS = {"LOW": "Low risk", "HIGH": "High risk", "DEFER": "Further evaluation"}
+# Screening-style verdict shown big on the device. POSITIVE = the model flags high risk of
+# malignancy and the patient needs specialist follow-up; it is not a cancer diagnosis.
+VERDICT = {"LOW": "NEGATIVE", "HIGH": "POSITIVE", "DEFER": "RECHECK"}
+SYMBOL = {"LOW": "-", "HIGH": "+", "DEFER": "?"}
+BUZZER = {"LOW": (1, 150), "HIGH": (3, 400), "DEFER": (2, 150)}   # (beeps, ms per beep), GPIO 14
+PIN_BUZZER = 14
+BAR_SEGMENTS = 10
 MAX_LINE = 64
 
 
@@ -52,6 +59,25 @@ class DeviceState:
     def oled(self) -> list:
         return oled_layout(self.label, self.p, self.s)
 
+    @property
+    def verdict(self) -> str:
+        return VERDICT[self.label]
+
+    @property
+    def symbol(self) -> str:
+        return SYMBOL[self.label]
+
+    @property
+    def bar(self) -> int:
+        """Lit segments of the 10-segment LED bar: the malignancy probability p in tenths."""
+        return min(BAR_SEGMENTS, max(0, int(round(self.p * BAR_SEGMENTS))))
+
+    @property
+    def buzzer(self) -> dict:
+        beeps, ms = BUZZER[self.label]
+        return {"pin": PIN_BUZZER, "beeps": beeps, "ms": ms,
+                "pattern": " ".join(["BEEP" if ms >= 300 else "beep"] * beeps)}
+
 
 def format_line(label, p, s) -> str:
     """Build the request line. Non-numbers are passed through so the device can reject them."""
@@ -65,7 +91,7 @@ def oled_layout(label: str, p: float, s: float) -> list:
     The ESP32 sketch in Phase 10 must draw the same layout."""
     return [
         (0, 0, 1, "OVARIAN RISK DEMO"),
-        (0, 12, 2, label),
+        (0, 12, 2, VERDICT[label]),
         (0, 32, 1, f"p={p:.3f} s={s:.3f}"),
         (0, 44, 1, OLED_STATUS[label]),
         (0, 56, 1, "Not a diagnosis"),

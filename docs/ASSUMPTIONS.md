@@ -98,3 +98,12 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
 - Outcome: no candidate beat the paper XGBoost beyond fold-to-fold noise (CV AUC 0.950-0.962 vs
   0.959). The chosen "top-20 features" XGBoost scored lower on the hold-out (acc 0.871 vs 0.914),
   so the app keeps the paper XGBoost and the 25-model ensemble.
+
+## Virtual device output views and screen verdict (2026-12-14, requested by Mani)
+- The device and app show a screening-style verdict: HIGH -> "SCREEN POSITIVE", LOW -> "SCREEN
+  NEGATIVE", DEFER -> "RECHECK". Positive means the model flags high risk of malignancy and the
+  patient needs specialist follow-up; it is not a cancer diagnosis, and every view says so.
+- The serial protocol is unchanged (LABEL,p,s -> STATE,label,r,g,b). The verdict, the 10-segment
+  LED bar (round(10 p) lit) and the buzzer pattern (GPIO 14) are derived on the device side from
+  the accepted line, so the ESP32 sketch in Phase 10 can mirror them.
+- App views: Device board, Result screen, Test strip (picture only), Gauge, Serial & GPIO.

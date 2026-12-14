@@ -175,3 +175,18 @@ def test_patients_list_pages(tmp_path):
     assert sorted(_listed(at)) == sorted(ids[:2])        # oldest two on page 2
     at.button(key="pt_prev").click().run()
     assert len(_listed(at)) == 6
+
+
+@pytest.mark.parametrize("sid,verdict", [(2, "POSITIVE"), (184, "NEGATIVE"), (3, "RECHECK")])
+def test_device_views_show_positive_negative(sid, verdict):
+    at = run_for(sid)
+    assert f"SCREEN {verdict}" in banner(at)                    # result card
+    assert f"SCREEN RESULT: {verdict}" in at.session_state["last_report"]
+    at.button(key="dev_connect").click().run()
+    assert at.session_state["device_state"].verdict == verdict
+    for view in ["Device board", "Result screen", "Test strip", "Gauge", "Serial & GPIO"]:
+        at.radio(key="dev_view").set_value(view).run()
+        assert not at.exception, view
+        html = " ".join(m.value for m in at.markdown)
+        if view in ("Device board", "Result screen", "Gauge"):
+            assert verdict in html, view

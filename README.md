@@ -65,7 +65,9 @@ Full numbers and the paper comparison: `docs/comparison.md`. Choices not fixed b
 `src/device.py` defines one interface (`connect()`, `send(label, p, s)`, `read_state()`).
 `VirtualDevice` emulates the ESP32 firmware with the same serial protocol as CLAUDE.md:
 the app sends `LABEL,p,s\n`, the device replies `STATE,label,r,g,b\n` (or `ERR,reason\n`).
-The "Virtual device" panel (OLED 128x64 text, RGB LED, GPIO 25/26/27, serial log) is drawn
+The "Virtual device" panel has five views: Device board (OLED 128x64, RGB LED, 10-LED bar,
+buzzer with playable sound), Result screen (big SCREEN POSITIVE / NEGATIVE / RECHECK), Test strip,
+Gauge, and Serial & GPIO. It is also on each patient's page. It is drawn
 only from the STATE reply, and updates after every prediction while connected.
 
 ## 3-minute demo script

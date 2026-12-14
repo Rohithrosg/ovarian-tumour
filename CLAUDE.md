@@ -102,13 +102,16 @@ run_all.py  requirements.txt  README.md
   previous state. The app draws its device panel only from the STATE reply.
 - LED values: LOW 0,255,0 (green); HIGH 255,0,0 (red); DEFER 255,120,0 (amber, PWM).
 - OLED (text size 1 = 6x8 px, size 2 = 12x16 px), exact layout in `src/device.py` `oled_layout()`:
-  (0,0) s1 "OVARIAN RISK DEMO"; (0,12) s2 LABEL; (0,32) s1 "p=0.000 s=0.000";
+  (0,0) s1 "OVARIAN RISK DEMO"; (0,12) s2 POSITIVE | NEGATIVE | RECHECK (for HIGH | LOW | DEFER); (0,32) s1 "p=0.000 s=0.000";
   (0,44) s1 "Low risk" | "High risk" | "Further evaluation"; (0,56) s1 "Not a diagnosis".
 - `src/device.py` has one interface: connect(), send(label, p, s), read_state(). VirtualDevice
   (no hardware) now; SerialDevice (pyserial) in Phase 10 without changing the app.
 - ESP32 DevKit, SSD1306 128x64 I2C (0x3C): VCC 3V3, GND, SDA 21, SCL 22.
 - Common-cathode RGB LED: R 25, G 26, B 27, each through 220 ohm; cathode to GND.
 - LOW green, HIGH red, DEFER amber. The ESP32 only displays; it does not detect anything.
+- Extra outputs (Mani, 2026-12-14): 10-segment LED bar = round(10 p) lit; buzzer on GPIO 14:
+  LOW 1 short beep, HIGH 3 long beeps, DEFER 2 short beeps. "POSITIVE" = high risk, needs
+  specialist follow-up; never shown without "Not a diagnosis".
 
 ## Paper reference values (compare AFTER running; never targets)
 | Model | CV acc / AUC | Hold-out acc / AUC |

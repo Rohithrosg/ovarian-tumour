@@ -21,7 +21,7 @@ import streamlit as st
 
 from src import config as C
 from src.data import load_split
-from src.device import OLED_H, OLED_W, DeviceError, VirtualDevice
+from src.device import OLED_H, OLED_W, VERDICT, DeviceError, VirtualDevice
 from src.patients import PatientError, PatientStore, template_csv
 from src.predict import features, predict
 from src.uncertainty import DEFER, HIGH, LOW
@@ -120,7 +120,8 @@ def show_result(r):
                                 "Required.")
     st.markdown(f"""
 <div class='risk' style='background:{colour};border-radius:14px'>
-  <div><div class='big'>{title}</div><div class='small'>{r['decision']} · {sub}</div></div>
+  <div><div class='big'>{title} <span class='screen-pill'>SCREEN {VERDICT[r['device_label']]}</span></div>
+  <div class='small'>{r['decision']} · {sub}</div></div>
   <div><div class='pct'>{r['p'] * 100:.1f}%</div><div class='pctl'>malignancy probability</div></div>
 </div>
 <div class='bar'><div class='fill' style='width:{r['p'] * 100:.1f}%;background:{colour}'></div>
@@ -185,19 +186,139 @@ def led_svg(state):
             f"fill='rgb({r},{g},{b})' stroke='#444' stroke-width='3'/></svg>")
 
 
+DEVICE_VIEWS = ["Device board", "Result screen", "Test strip", "Gauge", "Serial & GPIO"]
+VERDICT_COLOUR = {"POSITIVE": "#c62828", "NEGATIVE": "#2e7d32", "RECHECK": "#e69500"}
+VERDICT_TEXT = {"POSITIVE": "High risk of malignancy. Refer for specialist assessment.",
+                "NEGATIVE": "Low risk of malignancy. Routine care.",
+                "RECHECK": "Model unsure. Further medical evaluation required."}
+
+
+def bar_svg(state, w=230, h=26):
+    lit = state.bar if state else 0
+    cols = ["#2e7d32", "#43a047", "#7cb342", "#c0ca33", "#fdd835",
+            "#ffb300", "#fb8c00", "#f4511e", "#e53935", "#c62828"]
+    seg = (w - 9 * 3) / 10
+    rects = "".join(
+        f"<rect x='{i * (seg + 3):.1f}' y='0' width='{seg:.1f}' height='{h}' rx='3' "
+        f"fill='{cols[i] if i < lit else '#2b2f36'}' "
+        + (f'style="filter:drop-shadow(0 0 4px {cols[i]})"' if i < lit else "") + "/>"
+        for i in range(10))
+    return f"<svg width='{w}' height='{h}'>{rects}</svg>"
+
+
+def board_html(state):
+    buzz = state.buzzer if state else None
+    verdict = state.verdict if state else "OFF"
+    vcol = VERDICT_COLOUR.get(verdict, "#64748b")
+    return f"""
+<div class='pcb'>
+  <div class='pcb-top'><span>ESP32 DevKit · virtual</span><span class='pwr {'on' if state else ''}'>● PWR</span></div>
+  <div class='pcb-row'>
+    <div>{oled_svg(state, scale=2)}<div class='pcb-lbl'>SSD1306 OLED 128×64 · I2C 0x3C</div></div>
+    <div class='pcb-side'>
+      <div class='pcb-item'>{led_svg(state)}<div class='pcb-lbl'>RGB LED · GPIO 25/26/27</div></div>
+      <div class='pcb-item'><div class='buzz'>{'♪ ' + buzz['pattern'] if buzz else '♪ silent'}</div>
+        <div class='pcb-lbl'>Buzzer · GPIO 14</div></div>
+      <div class='pcb-item'><div class='verdict-chip' style='background:{vcol}'>{verdict}</div>
+        <div class='pcb-lbl'>Screen result</div></div>
+    </div>
+  </div>
+  <div class='pcb-bar'>{bar_svg(state)}<div class='pcb-lbl'>LED bar: malignancy probability
+    {f"{state.p * 100:.0f}%" if state else "—"} ({state.bar if state else 0}/10 lit)</div></div>
+</div>"""
+
+
+def result_screen_html(state):
+    if state is None:
+        return "<div class='bigscreen off'><div class='sym'>·</div><div class='v'>NO SIGNAL</div><div class='t'>Connect the device to show the result.</div></div>"
+    col = VERDICT_COLOUR[state.verdict]
+    return f"""
+<div class='bigscreen' style='background:{col}'>
+  <div class='sym'>{'−' if state.symbol == '-' else state.symbol}</div>
+  <div class='v'>SCREEN {state.verdict}</div>
+  <div class='t'>{VERDICT_TEXT[state.verdict]}</div>
+  <div class='t2'>p = {state.p * 100:.1f}% · s = {state.s:.3f} · Not a diagnosis</div>
+</div>"""
+
+
+def strip_svg(state):
+    """Lateral-flow style picture: C line always; T line strong = positive, faint = recheck."""
+    t = {"POSITIVE": ("#b71c1c", 1.0), "RECHECK": ("#b71c1c", 0.28), "NEGATIVE": ("#b71c1c", 0.0)}
+    tcol, top = t.get(state.verdict, ("#000", 0)) if state else ("#000", 0)
+    ccol = "#b71c1c" if state else "#d1d5db"
+    return f"""
+<svg width='420' height='150' viewBox='0 0 420 150'>
+  <rect x='5' y='40' width='410' height='70' rx='14' fill='#ffffff' stroke='#cbd5e1' stroke-width='2'/>
+  <rect x='20' y='55' width='70' height='40' rx='8' fill='#e2e8f0'/>
+  <text x='55' y='80' font-size='11' text-anchor='middle' fill='#64748b'>S</text>
+  <rect x='150' y='52' width='170' height='46' rx='10' fill='#f8fafc' stroke='#94a3b8'/>
+  <rect x='205' y='56' width='7' height='38' fill='{tcol}' opacity='{top}'/>
+  <rect x='265' y='56' width='7' height='38' fill='{ccol}'/>
+  <text x='208' y='118' font-size='13' text-anchor='middle' fill='#334155' font-weight='700'>T</text>
+  <text x='268' y='118' font-size='13' text-anchor='middle' fill='#334155' font-weight='700'>C</text>
+  <rect x='345' y='55' width='55' height='40' rx='6' fill='#0f4c81'/>
+  <text x='372' y='80' font-size='10' text-anchor='middle' fill='#fff'>OVR</text>
+</svg>"""
+
+
+def gauge_svg(state):
+    import math
+    p = state.p if state else 0.0
+    ang = math.pi * (1 - p)
+    cx, cy, r = 160, 150, 120
+    x, y = cx + (r - 18) * math.cos(ang), cy - (r - 18) * math.sin(ang)
+
+    def arc(p0, p1, col):
+        a0, a1 = math.pi * (1 - p0), math.pi * (1 - p1)
+        x0, y0 = cx + r * math.cos(a0), cy - r * math.sin(a0)
+        x1, y1 = cx + r * math.cos(a1), cy - r * math.sin(a1)
+        return (f"<path d='M{x0:.1f},{y0:.1f} A{r},{r} 0 0 1 {x1:.1f},{y1:.1f}' stroke='{col}' "
+                f"stroke-width='22' fill='none'/>")
+    needle = (f"<line x1='{cx}' y1='{cy}' x2='{x:.1f}' y2='{y:.1f}' stroke='#111827' stroke-width='4' "
+              f"stroke-linecap='round'/><circle cx='{cx}' cy='{cy}' r='8' fill='#111827'/>") if state else ""
+    val = f"{p * 100:.1f}%" if state else "—"
+    return f"""
+<svg width='320' height='190' viewBox='0 0 320 190'>
+  {arc(0, 0.5, '#2e7d32')}{arc(0.5, 1, '#c62828')}
+  <text x='{cx - r}' y='{cy + 22}' font-size='11' text-anchor='middle' fill='#475569'>0%</text>
+  <text x='{cx}' y='{cy - r - 16}' font-size='11' text-anchor='middle' fill='#475569'>50%</text>
+  <text x='{cx + r}' y='{cy + 22}' font-size='11' text-anchor='middle' fill='#475569'>100%</text>
+  <text x='{cx - 70}' y='{cy + 38}' font-size='11' text-anchor='middle' fill='#2e7d32' font-weight='700'>NEGATIVE</text>
+  <text x='{cx + 70}' y='{cy + 38}' font-size='11' text-anchor='middle' fill='#c62828' font-weight='700'>POSITIVE</text>
+  {needle}
+  <text x='{cx}' y='{cy - 30}' font-size='22' text-anchor='middle' fill='#111827' font-weight='800'>{val}</text>
+</svg>"""
+
+
+def buzzer_wav(state) -> bytes:
+    import io
+    import wave
+    rate, f = 16000, 2400
+    beeps, ms = (state.buzzer["beeps"], state.buzzer["ms"]) if state else (0, 0)
+    t = np.arange(int(rate * ms / 1000)) / rate
+    tone = (0.35 * np.sin(2 * np.pi * f * t) * 32767).astype(np.int16)
+    gap = np.zeros(int(rate * 0.15), dtype=np.int16)
+    sig = np.concatenate([np.concatenate([tone, gap]) for _ in range(beeps)] or [gap])
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(sig.tobytes())
+    return buf.getvalue()
+
+
 def device_panel(result):
     dev = get_device()
     st.subheader("Virtual device")
-    st.caption("Software ESP32 stand-in, same serial protocol. Drawn only from the STATE reply.")
-    c1, c2 = st.columns(2)
-    if c1.button("Connect", disabled=dev.connected, width='stretch', key="dev_connect"):
+    c1, c2, c3 = st.columns([1, 1, 1.6], vertical_alignment="center")
+    if c1.button("Connect", disabled=dev.connected, width="stretch", key="dev_connect"):
         dev.connect()
         st.session_state["last_sent"] = None
-    if c2.button("Disconnect", disabled=not dev.connected, width='stretch',
+    if c2.button("Disconnect", disabled=not dev.connected, width="stretch",
                  key="dev_disconnect"):
         dev.disconnect()
         st.session_state["last_sent"] = None
-
     if dev.connected:
         msg = (result["device_label"], round(result["p"], 3), round(result["s"], 3))
         if msg != st.session_state["last_sent"]:
@@ -206,27 +327,48 @@ def device_panel(result):
             except DeviceError as e:
                 st.error(f"Device error: {e}")
             st.session_state["last_sent"] = msg
-
     state = dev.read_state()
-    st.caption(f"Status: {'🟢 Connected (virtual)' if dev.connected else '⚪ Disconnected'}")
-    o, g = st.columns([1.15, 1])
-    with o:
-        st.markdown("<div class='mini-title'>OLED 128×64</div>", unsafe_allow_html=True)
-        st.markdown(oled_svg(state, scale=2), unsafe_allow_html=True)
-    with g:
-        st.markdown("<div class='mini-title'>RGB LED</div>", unsafe_allow_html=True)
-        st.markdown(led_svg(state), unsafe_allow_html=True)
-    if state:
-        rows = [{"GPIO": pin, "LED": v["colour"], "duty": v["duty"], "level": v["level"],
-                 "avg V": v["volts"]} for pin, v in state.gpio.items()]
+    c3.caption(("🟢 Connected · showing the STATE reply" if dev.connected
+                else "⚪ Disconnected · click Connect to send the result"))
+    view = st.radio("Output view", DEVICE_VIEWS, horizontal=True, key="dev_view",
+                    label_visibility="collapsed")
+    if view == "Device board":
+        st.markdown(board_html(state), unsafe_allow_html=True)
+        if state:
+            st.audio(buzzer_wav(state), format="audio/wav")
+    elif view == "Result screen":
+        st.markdown(result_screen_html(state), unsafe_allow_html=True)
+    elif view == "Test strip":
+        st.markdown(f"<div class='strip-wrap'>{strip_svg(state)}</div>", unsafe_allow_html=True)
+        verdict = state.verdict if state else "—"
+        st.markdown(f"<div class='strip-key'><b>Result: {verdict}</b> · C = control line "
+                    f"(device working) · T = result line. Two lines = POSITIVE, only C = "
+                    f"NEGATIVE, faint T = RECHECK.<br>A picture for easy reading only: the model "
+                    f"gives a risk, not a test result. Not a diagnosis.</div>",
+                    unsafe_allow_html=True)
+    elif view == "Gauge":
+        g1, g2 = st.columns([1.3, 1], vertical_alignment="center")
+        g1.markdown(gauge_svg(state), unsafe_allow_html=True)
+        if state:
+            g2.markdown(f"<div class='verdict-chip big' style='background:"
+                        f"{VERDICT_COLOUR[state.verdict]}'>SCREEN {state.verdict}</div>"
+                        f"<div class='section-sub'>Needle = malignancy probability p. Right of "
+                        f"50% = positive. Unsure cases (s &gt; s_max) show RECHECK.</div>",
+                        unsafe_allow_html=True)
     else:
-        rows = [{"GPIO": pin, "LED": c, "duty": 0, "level": "LOW", "avg V": 0.0}
-                for pin, c in ((25, "R"), (26, "G"), (27, "B"))]
-    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=142)
+        if state:
+            rows = [{"GPIO": pin, "part": f"LED {v['colour']}", "duty": v["duty"],
+                     "level": v["level"], "avg V": v["volts"]} for pin, v in state.gpio.items()]
+            rows.append({"GPIO": 14, "part": "Buzzer", "duty": state.buzzer["beeps"],
+                         "level": state.buzzer["pattern"], "avg V": 0.0})
+        else:
+            rows = [{"GPIO": pin, "part": c, "duty": 0, "level": "LOW", "avg V": 0.0}
+                    for pin, c in ((25, "LED R"), (26, "LED G"), (27, "LED B"), (14, "Buzzer"))]
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=178)
     lines = [f"{e.time} {e.direction}  {e.text}" for e in dev.log[-20:]]
     st.markdown("<div class='mini-title'>Serial log (TX app→device, RX device→app)</div>",
                 unsafe_allow_html=True)
-    with st.container(height=96, border=False):
+    with st.container(height=78, border=False):
         st.code("\n".join(lines[::-1]) or "(empty)", language=None)
     st.session_state["device_state"] = state
 
@@ -246,7 +388,9 @@ def patient_report(result, vals, recorded=None, patient_name="Entered patient") 
             f"Thresholds: tau {result['tau']:.2f}, s_max {result['s_max']:.3f}",
             f"Single XGBoost probability:               {result['xgb_p'] * 100:.1f}%",
             f"Missing features: {', '.join(result['missing']) or 'none'}", "",
-            f"FINAL RESULT: {result['decision'].upper()}"]
+            f"FINAL RESULT: {result['decision'].upper()}",
+            f"SCREEN RESULT: {VERDICT[result['device_label']]} (positive = high risk, needs "
+            f"specialist follow-up; not a diagnosis)"]
     if recorded:
         out.append(f"(Recorded label in dataset: {recorded})")
     out += ["", C.DISCLAIMER, line]
@@ -667,8 +811,15 @@ def patient_page(store, feats, pid):
   <div class='latest'><div class='lbl'>Latest result</div>{risk_chip(last)}</div>
 </div>""", unsafe_allow_html=True)
 
-    t_an, t_up, t_rec, t_hist = st.tabs(["Analyse", "Upload data", "Records",
+    t_an, t_dev, t_up, t_rec, t_hist = st.tabs(["Analyse", "Virtual device", "Upload data",
+                                                "Records",
                                          f"History ({len(hist)})"])
+    with t_dev:
+        pr0 = st.session_state.get("patient_result")
+        if pr0 and pr0[0] == pid:
+            device_panel(pr0[2])
+        else:
+            st.info("Run a prediction in the Analyse tab first; the device then shows it.")
     with t_up:
         st.markdown("<div class='section-sub'>Upload a CSV or Excel file: one row per test, "
                     "columns named like the template (HE4, CA125, Age ...). Censored values "
@@ -860,6 +1011,31 @@ header[data-testid="stHeader"] { background: transparent; }
 .brand .t2 { font-size:.78rem; opacity:.7; }
 .side-note { font-size:.72rem; opacity:.75; border-top:1px solid rgba(255,255,255,.15);
   padding-top:.8rem; margin-top:1.2rem; }
+.pcb { background: linear-gradient(160deg,#14532d,#0f3d22); border-radius: 14px; padding: .7rem .9rem;
+  color:#d1fae5; box-shadow: inset 0 0 0 2px #1f6b3b; }
+.pcb-top { display:flex; justify-content:space-between; font-size:.72rem; letter-spacing:.05em;
+  text-transform:uppercase; opacity:.85; margin-bottom:.4rem; }
+.pwr { color:#4b5563; } .pwr.on { color:#86efac; text-shadow:0 0 6px #22c55e; }
+.pcb-row { display:flex; gap:1rem; align-items:flex-start; }
+.pcb-side { display:flex; flex-direction:column; gap:.35rem; }
+.pcb-item { display:flex; flex-direction:column; align-items:flex-start; }
+.pcb-lbl { font-size:.66rem; opacity:.8; margin-top:.1rem; }
+.pcb-bar { margin-top:.45rem; }
+.buzz { background:#0b2a17; border:1px solid #1f6b3b; border-radius:999px; padding:.15rem .6rem;
+  font-family:ui-monospace,monospace; font-size:.75rem; color:#fde68a; }
+.verdict-chip { display:inline-block; color:#fff; font-weight:800; letter-spacing:.06em;
+  border-radius:8px; padding:.2rem .6rem; font-size:.8rem; }
+.verdict-chip.big { font-size:1.15rem; padding:.45rem .9rem; margin-bottom:.4rem; }
+.bigscreen { border-radius:16px; color:#fff; text-align:center; padding:1.2rem 1rem; }
+.bigscreen.off { background:#1f2937; color:#9ca3af; }
+.bigscreen .sym { font-size:4.2rem; font-weight:800; line-height:1; width:5.4rem; height:5.4rem;
+  border:5px solid rgba(255,255,255,.85); border-radius:50%; margin:0 auto .5rem;
+  display:flex; align-items:center; justify-content:center; }
+.bigscreen .v { font-size:1.7rem; font-weight:800; letter-spacing:.06em; }
+.bigscreen .t { font-size:.95rem; margin-top:.25rem; } .bigscreen .t2 { font-size:.8rem; opacity:.85; margin-top:.4rem; }
+.strip-wrap { display:flex; justify-content:center; background:#fff; border:1px solid var(--line);
+  border-radius:12px; padding:.4rem; }
+.strip-key { font-size:.82rem; color:#374151; margin-top:.4rem; }
 .page-head { display:flex; justify-content:space-between; align-items:flex-end; gap:1rem;
   border-bottom:1px solid var(--line); padding-bottom:.55rem; margin-bottom:.4rem; }
 .page-head h1 { font-size:1.35rem; margin:0; padding:0; color:var(--ink); font-weight:700; }
@@ -918,6 +1094,9 @@ header[data-testid="stHeader"] { background: transparent; }
 .chip-defer { background:#fff4e0; color:#a35f00; } .chip-none { background:#f1f5f9; color:#64748b; }
 .risk { border-radius:12px; padding:.7rem 1rem; color:#fff; display:flex;
   justify-content:space-between; align-items:center; gap:1rem; margin-bottom:.4rem; }
+.screen-pill { display:inline-block; background:rgba(255,255,255,.22); border:1px solid rgba(255,255,255,.6);
+  border-radius:999px; font-size:.72rem; font-weight:800; letter-spacing:.06em; padding:.1rem .55rem;
+  vertical-align:middle; margin-left:.4rem; }
 .risk .big { font-size:1.25rem; font-weight:700; } .risk .small { opacity:.9; font-size:.9rem; }
 .risk .pct { font-size:1.7rem; font-weight:800; text-align:right; line-height:1; }
 .risk .pctl { font-size:.75rem; opacity:.9; text-align:right; }
