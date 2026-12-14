@@ -810,7 +810,8 @@ CSS = """
 :root { --brand:#0f4c81; --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; --bg:#f5f7fb; }
 .block-container { padding: 1rem 2rem 1rem; max-width: 1500px; }
 html { font-size: 14px; }
-[data-testid="stSidebar"] { min-width: 210px !important; max-width: 210px !important; }
+[data-testid="stSidebar"][data-collapsed="false"] { min-width: 210px !important;
+  max-width: 210px !important; }
 [data-testid="stSidebarContent"] { padding-top: .4rem; }
 [data-testid="stVerticalBlock"] { gap: .6rem; }
 [data-testid="stMarkdownContainer"] p { margin-bottom: .2rem; }
@@ -834,7 +835,10 @@ h3, [data-testid="stHeading"] h3 { font-size: 1.05rem !important; padding: .2rem
 .pstat span { display:block; font-size:.7rem; color:var(--muted); text-transform:uppercase; }
 .pstat b { font-size:1.1rem; color:var(--ink); }
 .pager { text-align:center; color:var(--muted); font-size:.85rem; }
-[data-testid="stToolbar"] { visibility: hidden; height: 0; }
+[data-testid="stToolbarActions"], [data-testid="stMainMenu"], [data-testid="stAppDeployButton"],
+[data-testid="stDecoration"] { display: none !important; }
+[data-testid="stExpandSidebarButton"] { background:#0f4c81; color:#fff !important; border-radius:8px; }
+[data-testid="stExpandSidebarButton"] * { color:#fff !important; }
 header[data-testid="stHeader"] { background: transparent; }
 [data-testid="stSidebar"] { background: #0b2540; }
 [data-testid="stSidebar"] * { color: #e6edf5 !important; }
