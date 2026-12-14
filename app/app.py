@@ -27,6 +27,30 @@ COLOURS = {HIGH: "#c62828", LOW: "#2e7d32", DEFER: "#e69500"}
 st.set_page_config(page_title="Ovarian tumour risk (research prototype)", layout="wide")
 
 
+REQUIRED = [C.MODELS_DIR / "ensemble.joblib", C.MODELS_DIR / "xgboost.joblib",
+            C.MODELS_DIR / "thresholds.json", C.TABLES_DIR / "holdout_ensemble.csv",
+            C.TABLES_DIR / "table2_cv.csv", C.FIGURES_DIR / "fig2_roc.png"]
+
+
+@st.cache_resource(show_spinner=False)
+def ensure_artifacts():
+    """First start on a fresh machine (e.g. a cloud host): build models from data/raw once."""
+    if all(f.exists() for f in REQUIRED):
+        return True
+    import subprocess
+    with st.spinner("First start: training the models from the raw data (about 4-5 minutes). "
+                    "This happens only once."):
+        r = subprocess.run([sys.executable, str(ROOT / "run_all.py")], cwd=ROOT,
+                           capture_output=True, text=True)
+    if r.returncode != 0 or not all(f.exists() for f in REQUIRED):
+        st.error("Building the models failed:\n\n" + (r.stdout + r.stderr)[-3000:])
+        st.stop()
+    return True
+
+
+ensure_artifacts()
+
+
 @st.cache_data
 def holdout_samples():
     _, _, X_hold, y_hold, _, ids = load_split()
