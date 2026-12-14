@@ -138,8 +138,14 @@ class PatientStore:
         for d in sorted(self.root.iterdir()):
             if _ID.match(d.name) and (d / "profile.json").exists():
                 prof = json.loads((d / "profile.json").read_text())
-                prof["records"] = len(self.records(d.name))
+                recs, preds = self.records(d.name), self.predictions(d.name)
+                prof["records"] = len(recs)
                 prof["uploads"] = len(self.uploads(d.name))
+                prof["last_upload"] = str(recs["uploaded_at"].max()) if len(recs) else ""
+                prof["last_result"] = str(preds["decision"].iloc[-1]) if len(preds) else ""
+                prof["last_activity"] = max(
+                    [prof["created"], prof["last_upload"]]
+                    + ([str(preds["predicted_at"].iloc[-1])] if len(preds) else []))
                 out.append(prof)
         return out
 

@@ -430,7 +430,30 @@ def patient_space_tab():
     store = patient_store(str(os.environ.get("OVARIAN_PATIENT_DIR") or _P.PATIENT_DIR))
     feats = features()
 
-    left, right = st.columns([1, 2], gap="large")
+    pid = st.session_state.get("open_patient")
+    ids = {p["id"] for p in store.list_patients()}
+    if pid not in ids:
+        pid = st.session_state["open_patient"] = None
+    if pid is None:
+        patients_list(store, feats)
+    else:
+        patient_page(store, feats, pid)
+
+
+def _open(pid):
+    st.session_state["open_patient"] = pid
+
+
+def _date_label(stamp: str) -> str:
+    try:
+        return pd.Timestamp(stamp).strftime("%d %b %Y")
+    except (ValueError, TypeError):
+        return "Unknown date"
+
+
+def patients_list(store, feats):
+    """The Patients page: every patient, grouped by the date they were created."""
+    left, right = st.columns([1, 2.4], gap="large")
     with left:
         with st.form("new_patient", clear_on_submit=True):
             st.markdown("**New patient**")
@@ -441,30 +464,77 @@ def patient_space_tab():
             if st.form_submit_button("Create patient"):
                 try:
                     pid = store.create_patient(name, year, notes)
-                    st.session_state["patient_pick"] = pid
-                    st.success(f"Created {pid}")
+                    st.session_state["open_patient"] = pid
+                    st.session_state["pt_msg"] = f"Created {pid}: {name.strip()}"
+                    st.rerun()
                 except PatientError as e:
                     st.error(str(e))
-        patients = store.list_patients()
-        if not patients:
-            st.info("No patients yet. Create one above.")
-            return
-        ids = [p["id"] for p in patients]
-        names = {p["id"]: f"{p['id']}  {p['name']}  ({p['records']} records)" for p in patients}
-        if st.session_state.get("patient_pick") not in ids:
-            st.session_state["patient_pick"] = ids[0]
-        pid = st.selectbox("Open patient", ids, format_func=lambda i: names[i], key="patient_pick")
         st.download_button("Download upload template (.csv)", template_csv(feats),
                            file_name="patient_upload_template.csv", mime="text/csv",
                            key="tmpl_dl")
 
     with right:
-        prof = store.profile(pid)
-        st.markdown(f"### {prof['id']}: {prof['name']}")
-        st.caption(f"Created {prof['created']}"
-                   + (f" · born {prof['birth_year']}" if prof.get("birth_year") else "")
-                   + (f" · {prof['notes']}" if prof.get("notes") else ""))
+        patients = store.list_patients()
+        st.markdown(f"### Patients ({len(patients)})")
+        if not patients:
+            st.info("No patients yet. Create one on the left.")
+            return
+        c1, c2 = st.columns([2, 1])
+        q = c1.text_input("Search by name, code or ID", key="pt_search",
+                          placeholder="e.g. PT-017 or P0003").strip().lower()
+        order = c2.selectbox("Sort", ["Newest first", "Oldest first", "Name A-Z",
+                                      "Last activity"], key="pt_sort")
+        if q:
+            patients = [p for p in patients if q in p["name"].lower() or q in p["id"].lower()]
+        if order == "Name A-Z":
+            patients.sort(key=lambda p: p["name"].lower())
+        elif order == "Last activity":
+            patients.sort(key=lambda p: p["last_activity"], reverse=True)
+        else:
+            patients.sort(key=lambda p: p["created"], reverse=order == "Newest first")
+        if not patients:
+            st.info("No patient matches that search.")
+            return
 
+        def row(p):
+            cols = st.columns([1, 2.2, 1, 2, 2.4, 1.1], vertical_alignment="center")
+            cols[0].markdown(f"`{p['id']}`")
+            cols[1].markdown(f"**{p['name']}**")
+            cols[2].caption(f"{p['records']} rec.")
+            cols[3].caption(f"Last upload: {p['last_upload'][:16] or 'none'}")
+            res = p["last_result"]
+            icon = {"HIGH risk": "🔴", "LOW risk": "🟢"}.get(res, "🟠" if res else "")
+            cols[4].caption(f"{icon} {res}" if res else "No prediction yet")
+            cols[5].button("Open", key=f"open_{p['id']}", on_click=_open, args=(p["id"],))
+
+        if order in ("Newest first", "Oldest first"):
+            groups = {}
+            for p in patients:
+                groups.setdefault(_date_label(p["created"]), []).append(p)
+            for day, ps in groups.items():
+                st.markdown(f"**{day}** · {len(ps)} patient{'s' if len(ps) > 1 else ''}")
+                with st.container(border=True):
+                    for p in ps:
+                        row(p)
+        else:
+            with st.container(border=True):
+                for p in patients:
+                    row(p)
+
+
+def patient_page(store, feats, pid):
+    """One patient's own page: uploads, records, predictions, history."""
+    st.button("← Back to all patients", key="back_to_list", on_click=_open, args=(None,))
+    msg = st.session_state.pop("pt_msg", None)
+    if msg:
+        st.success(msg)
+    prof = store.profile(pid)
+    st.markdown(f"### {prof['id']}: {prof['name']}")
+    st.caption(f"Created {prof['created']}"
+               + (f" · born {prof['birth_year']}" if prof.get("birth_year") else "")
+               + (f" · {prof['notes']}" if prof.get("notes") else ""))
+    left, right = st.columns([1, 1.3], gap="large")
+    with left:
         st.markdown("**Upload raw data file**")
         up = st.file_uploader("CSV or Excel, one row per test, columns named like the "
                               "template (HE4, CA125, Age ...). Censored values such as >5000 "
@@ -498,6 +568,7 @@ def patient_space_tab():
         show["missing values"] = recs[feats].isna().sum(axis=1)
         st.dataframe(show, hide_index=True, width='stretch')
 
+    with right:
         rid = st.selectbox("Record to analyse", recs["record_id"].tolist(),
                            index=len(recs) - 1, key=f"rec_{pid}")
         if st.button("Run prediction and save to history", type="primary", key=f"run_{pid}"):

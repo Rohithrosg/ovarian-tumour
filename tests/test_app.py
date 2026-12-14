@@ -121,3 +121,26 @@ def test_patient_space_create_upload_predict(tmp_path):
     assert (pid, rid) == ("P0001", "R001") and res["decision"] in ("HIGH risk", "LOW risk",
                                                                   "Further Medical Evaluation Required")
     assert len(store.predictions("P0001")) == 1
+
+
+def test_patients_page_list_open_back_search(tmp_path):
+    from src.patients import PatientStore
+    store = PatientStore(tmp_path / "patients")
+    a = store.create_patient("PT-017")
+    b = store.create_patient("PT-018")
+    at = AppTest.from_file(APP, default_timeout=180).run()
+    assert not at.exception
+    assert any("Patients (2)" in m.value for m in at.markdown)
+    assert any("PT-017" in m.value for m in at.markdown) and any("PT-018" in m.value for m in at.markdown)
+    at.button(key=f"open_{b}").click().run()            # open one patient's page
+    assert at.session_state["open_patient"] == b
+    assert any(f"{b}: PT-018" in m.value for m in at.markdown)
+    assert not any("Patients (2)" in m.value for m in at.markdown)
+    at.button(key="back_to_list").click().run()          # back to the list
+    assert at.session_state["open_patient"] is None
+    at.button(key=f"open_{a}").click().run()             # and into another patient
+    assert any(f"{a}: PT-017" in m.value for m in at.markdown)
+    at.button(key="back_to_list").click().run()
+    at.text_input(key="pt_search").input("018").run()   # search filters the list
+    names = " ".join(m.value for m in at.markdown)
+    assert "PT-018" in names and "PT-017" not in names

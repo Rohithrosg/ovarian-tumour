@@ -42,7 +42,9 @@ Full numbers and the paper comparison: `docs/comparison.md`. Choices not fixed b
 `docs/ASSUMPTIONS.md`.
 
 ## App views
-- **Patient space:** create a patient (code, year of birth, notes), upload a raw-data file
+- **Patient space:** opens on the **Patients** list: every patient by name, grouped by the
+  date they were created, with search, sort, last upload and last result. **Open** goes to
+  that patient's own page; **Back to all patients** returns to the list. Create a patient (code, year of birth, notes), upload a raw-data file
   (CSV or Excel, one row per test, columns named like `HE4`, `CA125`, `Age` ...; the template
   can be downloaded in the app; the raw dataset's own column layout also works). Each patient
   gets a separate folder in `patient_data/<id>/` with the original files, the parsed records
