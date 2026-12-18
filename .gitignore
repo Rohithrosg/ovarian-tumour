@@ -2,7 +2,4 @@
 __pycache__/
 *.pyc
 .pytest_cache/
-models/
-results/
-data/processed/
 patient_data/

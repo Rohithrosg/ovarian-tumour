@@ -48,20 +48,33 @@ st.set_page_config(page_title="Ovarian tumour risk (research prototype)", page_i
 
 REQUIRED = [C.MODELS_DIR / "ensemble.joblib", C.MODELS_DIR / "xgboost.joblib",
             C.MODELS_DIR / "thresholds.json", C.TABLES_DIR / "holdout_ensemble.csv",
-            C.TABLES_DIR / "table2_cv.csv", C.FIGURES_DIR / "fig2_roc.png"]
+            C.TABLES_DIR / "table2_cv.csv", C.FIGURES_DIR / "fig2_roc.png",
+            C.CLEAN_CSV, C.SPLIT_JSON]
+
+
+def _artifacts_ok() -> bool:
+    """Ready-made models ship with the repo, so a cloud restart starts in seconds. If they are
+    missing or cannot be loaded here (other library version or platform), rebuild them."""
+    if not all(f.exists() for f in REQUIRED):
+        return False
+    try:
+        from src.predict import _artifacts
+        _artifacts()
+        return True
+    except Exception:
+        return False
 
 
 @st.cache_resource(show_spinner=False)
 def ensure_artifacts():
-    """First start on a fresh machine (e.g. a cloud host): build models from data/raw once."""
-    if all(f.exists() for f in REQUIRED):
+    if _artifacts_ok():
         return True
     import subprocess
-    with st.spinner("First start: training the models from the raw data (about 4-5 minutes). "
-                    "This happens only once."):
+    with st.spinner("First start on this machine: building the models from the raw data "
+                    "(about 4-5 minutes). This happens only once."):
         r = subprocess.run([sys.executable, str(ROOT / "run_all.py")], cwd=ROOT,
                            capture_output=True, text=True)
-    if r.returncode != 0 or not all(f.exists() for f in REQUIRED):
+    if r.returncode != 0 or not _artifacts_ok():
         st.error("Building the models failed:\n\n" + (r.stdout + r.stderr)[-3000:])
         st.stop()
     return True

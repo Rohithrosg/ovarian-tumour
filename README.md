@@ -26,15 +26,18 @@ Put "Supplementary data 1.xlsx" (Mendeley dataset th7fztbrv9, version 11) in `da
 | One patient from the command line | `python -m src.predict` | |
 | Single phases | `python -m src.data`, `src.evaluate`, `src.explain`, `src.uncertainty`, `src.audit` | |
 
-Run `run_all.py` once before the app or the app tests (they need `models/`).
+The ready-made models, tables and figures are in the repo (`models/`, `results/`, `data/processed/`),
+so the app and the tests work straight after cloning. If a saved model cannot be loaded on a
+machine (other library version), the app rebuilds them itself with `run_all.py`. After you change
+any model code, run `python run_all.py` and commit those three folders again.
 `http://localhost:8501/?patient=3` opens a hold-out patient directly.
 
 ## Online link (Streamlit Community Cloud, free)
 1. Go to https://share.streamlit.io and sign in with GitHub (allow access to this repo).
 2. **Create app** → "Deploy a public app from GitHub": repository `Rohithrosg/ovarian-tumour`,
    branch `main`, main file `app/app.py`. Under **Advanced settings** choose Python **3.12**.
-3. Deploy. The first start trains the models from `data/raw` (about 4-5 minutes, shown with
-   a spinner); after that the link opens in seconds.
+3. Deploy. The ready-made models are in the repo, so the app starts in seconds, also after the
+   free server sleeps or is rebooted (it never retrains unless a model file is unusable).
 
 ## Results (hold-out, 70 patients)
 XGBoost accuracy 0.914, AUC 0.970. Ensemble defers 6/70 ("Further Medical Evaluation Required").

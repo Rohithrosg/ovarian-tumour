@@ -1,0 +1,6 @@
+{
+  "tau": 0.5,
+  "s_max": 0.19421793520450592,
+  "source": "out-of-fold development predictions (5-fold)",
+  "oof_coverage": 0.899641577060932
+}
