@@ -37,7 +37,7 @@ for _m in (src.device, src.patients):
 from src import config as C
 from src.data import load_split
 from src.device import OLED_H, OLED_W, VERDICT, DeviceError, VirtualDevice
-from src.patients import PatientError, PatientStore, template_csv
+from src.patients import MAX_FILES, PatientError, PatientStore, template_csv
 from src.predict import features, predict
 from src.uncertainty import DEFER, HIGH, LOW
 
@@ -955,6 +955,16 @@ def guard(what):
                  f"again; if it keeps failing, tell the developer.")
 
 
+def _file_rank(i: int) -> str:
+    """0 -> Latest, 1 -> Previous, 2 -> 2nd previous, 3 -> 3rd previous, ..."""
+    if i == 0:
+        return "Latest"
+    if i == 1:
+        return "Previous"
+    suffix = "th" if 10 <= i % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(i % 10, "th")
+    return f"{i}{suffix} previous"
+
+
 def previous_reports(store, pid, prof, recs, hist, feats):
     """Every saved prediction of this patient, newest first, with its report to read or download.
 
@@ -1004,10 +1014,10 @@ def previous_reports(store, pid, prof, recs, hist, feats):
 def patient_page(store, feats, pid):
     prof = store.profile(pid)
     recs, hist = store.records(pid), store.predictions(pid)
-    # the CURRENT file is the newest upload; its records are what Analyse and Records show.
-    # Results of earlier files stay in History and Previous reports.
-    cur = recs[recs["source_file"] == recs["source_file"].iloc[-1]] if len(recs) else recs
+    # Up to 30 files are kept per patient (oldest dropped after that). `files` is newest first.
+    cur = recs
     cur_ids = set(cur["record_id"])
+    files = list(dict.fromkeys(recs["source_file"]))[::-1] if len(recs) else []   # newest first
     last = hist["decision"].iloc[-1] if len(hist) else ""
     if st.button("←  All patients", key="back_to_list"):
         _open(None)
@@ -1054,8 +1064,8 @@ def patient_page(store, feats, pid):
             for w in msg[1]:
                 st.warning(w)
         st.markdown("<div class='section-sub'>Upload a CSV or Excel file: one row per test. "
-                    "A new file replaces the current one. Earlier results stay under "
-                    "<b>Previous reports</b>.</div>", unsafe_allow_html=True)
+                    "Every file is kept (up to 30 per patient; after that the oldest is "
+                    "dropped). Run any of them in the Analyse tab.</div>", unsafe_allow_html=True)
         gen = st.session_state.setdefault(f"upgen_{pid}", 0)
         up = st.file_uploader("Raw data file", type=["csv", "xlsx"], key=f"up_{pid}_{gen}",
                               label_visibility="collapsed")
@@ -1064,30 +1074,34 @@ def patient_page(store, feats, pid):
                 new_ids, warns = store.add_upload(pid, up.name, up.getvalue(), feats)
                 st.session_state[f"upgen_{pid}"] = gen + 1          # empties the upload box
                 st.session_state["upload_msg"] = (
-                    f"Saved {up.name}: {len(new_ids)} record(s). It is now the current file; "
-                    f"click Run prediction in the Analyse tab to see its result.", warns)
+                    f"Saved {up.name}: {len(new_ids)} record(s). It is the latest file; open the "
+                    f"Analyse tab and click Run prediction.", warns)
                 st.session_state.pop("patient_result", None)
                 st.rerun()
             except PatientError as e:
                 st.error(str(e))
-        st.markdown("<div class='mini-title'>Current file</div>", unsafe_allow_html=True)
-        if len(cur):
-            stored = cur["source_file"].iloc[-1]
-            shown = stored.split("_", 1)[1] if "_" in stored else stored
-            try:
-                data = store.upload_bytes(pid, stored)
-            except PatientError:
-                data = None
-            fc1, fc2 = st.columns([5, 1.3], vertical_alignment="center")
-            fc1.markdown(
-                f"<div class='filecard'><span class='fic'>{_html.escape(shown.rsplit('.', 1)[-1].upper()[:4])}</span><span><b>"
-                f"{_html.escape(shown)}</b><br><span class='fmeta'>Uploaded "
-                f"{_date(cur['uploaded_at'].iloc[-1], '%d %b %Y, %H:%M')} · {len(cur)} record(s)"
-                f"{f' · {len(data) / 1024:.1f} KB' if data else ''}</span></span></div>",
-                unsafe_allow_html=True)
-            if data:
-                fc2.download_button("Download", data, file_name=shown, key=f"file_{pid}",
-                                    width="stretch")
+        st.markdown(f"<div class='mini-title'>Stored files ({len(files)} of {MAX_FILES})</div>",
+                    unsafe_allow_html=True)
+        if files:
+            with st.container(height=250, border=False):
+                for i, stored in enumerate(files):
+                    shown = stored.split("_", 1)[1] if "_" in stored else stored
+                    sub = recs[recs["source_file"] == stored]
+                    try:
+                        data = store.upload_bytes(pid, stored)
+                    except PatientError:
+                        data = None
+                    fc1, fc2 = st.columns([5, 1.3], vertical_alignment="center")
+                    fc1.markdown(
+                        f"<div class='filecard'><span class='fic'>"
+                        f"{_html.escape(shown.rsplit('.', 1)[-1].upper()[:4])}</span><span><b>"
+                        f"{_html.escape(shown)}</b>{'<span class=latest-tag>LATEST</span>' if i == 0 else ''}"
+                        f"<br><span class='fmeta'>{_file_rank(i)} · Uploaded "
+                        f"{_date(sub['uploaded_at'].iloc[-1], '%d %b %Y, %H:%M')} · {len(sub)} "
+                        f"record(s)</span></span></div>", unsafe_allow_html=True)
+                    if data:
+                        fc2.download_button("Download", data, file_name=shown,
+                                            key=f"file_{pid}_{i}", width="stretch")
         else:
             st.markdown("<div class='empty'>No file uploaded yet.</div>", unsafe_allow_html=True)
     with t_prev, guard("Previous reports"):
@@ -1113,11 +1127,25 @@ def patient_page(store, feats, pid):
             return
         al, ar = st.columns([1, 1.05], gap="large")
         with al:
+            mode = st.radio("Run prediction on", ["Run new prediction (latest file)",
+                                                  "Choose a stored file"],
+                            horizontal=True, key=f"mode_{pid}", label_visibility="collapsed")
+            chosen = files[0]
+            if mode.startswith("Choose"):
+                labels = [f"{_file_rank(i)}  ·  {f.split('_', 1)[-1]}  ·  "
+                          f"{_date(recs[recs['source_file'] == f]['uploaded_at'].iloc[-1], '%d %b %Y, %H:%M')}"
+                          for i, f in enumerate(files)]
+                pick = st.selectbox("Stored file", labels, key=f"file_pick_{pid}_{len(files)}",
+                                    label_visibility="collapsed")
+                chosen = files[labels.index(pick)]
+            in_file = recs[recs["source_file"] == chosen]["record_id"].tolist()
+            rid = in_file[-1]
             c1, c2 = st.columns([2.2, 1], vertical_alignment="bottom")
-            rid = c1.selectbox("Record to analyse", cur["record_id"].tolist(),
-                               index=len(cur) - 1, key=f"rec_{pid}",
-                               format_func=lambda r: f"{r}  ·  uploaded "
-                               f"{_date(cur.set_index('record_id').loc[r, 'uploaded_at'], '%d %b %Y, %H:%M')}")
+            if len(in_file) > 1:
+                rid = c1.selectbox("Row in this file", in_file, index=len(in_file) - 1,
+                                   key=f"rec_{pid}_{chosen}")
+            else:
+                c1.caption(f"File: {chosen.split('_', 1)[-1]} · record {rid}")
             if c2.button("Run prediction", type="primary", key=f"run_{pid}", width="stretch"):
                 row = store.record(pid, rid)
                 vals = {f: (np.nan if pd.isna(row.get(f)) else float(row.get(f))) for f in feats}
@@ -1136,7 +1164,7 @@ def patient_page(store, feats, pid):
                                    file_name=f"{pid}_{prid}_report.txt", mime="text/plain",
                                    key=f"rep_{pid}_{prid}")
             else:
-                st.caption("Choose a record and click Run prediction. Each run is saved to "
+                st.caption("Pick the latest or a stored file, then click Run prediction. Each run is saved to "
                            "History.")
         with ar:
             if pr and pr[0] == pid and pr[1] in cur_ids:

@@ -33,6 +33,9 @@ class PatientError(ValueError):
     pass
 
 
+MAX_FILES = 30          # uploaded files kept per patient; the oldest is dropped beyond this
+
+
 def _now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -166,11 +169,15 @@ class PatientStore:
         stored = f"{stamp}_{_safe_name(filename)}"
         (d / "uploads" / stored).write_bytes(content)
         existing = self.records(pid)
-        start = len(existing) + 1
+        start = (int(existing["record_id"].str[1:].astype(int).max()) + 1) if len(existing) else 1
         recs.insert(0, "source_file", stored)
         recs.insert(0, "uploaded_at", _now())
         recs.insert(0, "record_id", [f"R{start + i:03d}" for i in range(len(recs))])
         allrec = pd.concat([existing, recs], ignore_index=True) if len(existing) else recs
+        files = list(dict.fromkeys(allrec["source_file"]))
+        for old in files[:-MAX_FILES]:                     # keep the newest MAX_FILES files
+            allrec = allrec[allrec["source_file"] != old]
+            (d / "uploads" / old).unlink(missing_ok=True)
         allrec.to_csv(d / "records.csv", index=False)
         return recs["record_id"].tolist(), warnings
 

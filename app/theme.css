@@ -230,3 +230,5 @@ html, body, .stApp, [data-testid="stAppViewContainer"] { font-family: "Inter","S
   min-width:210px !important; max-width:210px !important; width:210px !important; }
 .stApp:has([data-testid="stSidebar"][data-collapsed="true"]) .block-container { padding-top:1rem; }
 }
+.latest-tag { margin-left:.5rem; font-size:.62rem; font-weight:800; letter-spacing:.06em; color:#fff;
+  background:#16a34a; border-radius:999px; padding:.05rem .45rem; vertical-align:middle; }

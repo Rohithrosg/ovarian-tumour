@@ -232,7 +232,7 @@ def _patient_with_two_files(tmp_path):
     return at, store
 
 
-def test_second_file_replaces_first_and_old_result_goes_to_previous_reports(tmp_path):
+def test_files_are_kept_and_any_stored_file_can_be_run(tmp_path):
     from src.patients import PatientStore
     from src.predict import features
     at = app()
@@ -240,28 +240,40 @@ def test_second_file_replaces_first_and_old_result_goes_to_previous_reports(tmp_
     at.text_input(key="np_name").input("Rohith")
     at.button[-1].click().run()
     store = PatientStore(tmp_path / "patients")
-    mk = lambda he4: ",".join(["HE4,CA125,NEU,Age"]) + f"\n{he4},30,60,50\n"
+    mk = lambda he4: "HE4,CA125,NEU,Age\n" + f"{he4},30,60,50\n"
     store.add_upload("P0001", "first.csv", mk("934.1").encode(), features())
+    store.add_upload("P0001", "second.csv", mk("20").encode(), features())
     at.run()
+    assert not at.exception, at.exception
+    html = " ".join(m.value for m in at.markdown)
+    assert "first.csv" in html and "second.csv" in html and "Stored files (2 of 30)" in html
+    # option 1: latest file
+    at.button(key="run_P0001").click().run()
+    assert at.session_state["patient_result"][1] == "R002"
+    # option 2: pick the previous file from the ordered list
+    at.radio(key="mode_P0001").set_value("Choose a stored file").run()
+    sel = at.selectbox(key="file_pick_P0001_2")
+    assert sel.options[0].startswith("Latest") and sel.options[1].startswith("Previous")
+    sel.select(sel.options[1]).run()
     at.button(key="run_P0001").click().run()
     assert not at.exception, at.exception
     assert at.session_state["patient_result"][1] == "R001"
-    store.add_upload("P0001", "second.csv", mk("20").encode(), features())
-    at.session_state["patient_result"] = None
-    at.run()
-    assert not at.exception
-    assert at.selectbox(key="rec_P0001").options and len(at.selectbox(key="rec_P0001").options) == 1
-    assert "R002" in at.selectbox(key="rec_P0001").options[0]
-    assert not any("class='risk'" in m.value for m in at.markdown)       # no stale result shown
-    at.button(key="run_P0001").click().run()
-    assert at.session_state["patient_result"][1] == "R002"
     assert len(store.reports("P0001")) == 2
-    sel = at.selectbox(key="prev_P0001_2")
-    assert len(sel.options) == 2
-    at.selectbox(key="prev_P0001_2").select_index(1).run()
-    assert "record R001" in " ".join(t.value for t in at.text)
-    html = " ".join(m.value for m in at.markdown)
-    assert "second.csv" in html and "first.csv" not in html          # only the current file is shown
+
+
+def test_only_30_files_kept_oldest_dropped(tmp_path):
+    from src.patients import MAX_FILES, PatientStore
+    from src.predict import features
+    s = PatientStore(tmp_path / "p")
+    pid = s.create_patient("A")
+    f = features()
+    for i in range(MAX_FILES + 3):
+        s.add_upload(pid, f"f{i}.csv", f"HE4,Age\n{i + 1},50\n".encode(), f)
+    recs = s.records(pid)
+    names = list(dict.fromkeys(recs["source_file"]))
+    assert len(names) == MAX_FILES and names[0].endswith("f3.csv") and names[-1].endswith("f32.csv")
+    assert recs["record_id"].is_unique and recs["record_id"].iloc[-1] == "R033"
+    assert len(s.uploads(pid)) == MAX_FILES
 
 
 def test_old_stored_result_and_old_predictions_do_not_crash(tmp_path):
