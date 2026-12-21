@@ -220,3 +220,13 @@ html, body, .stApp, [data-testid="stAppViewContainer"] { font-family: "Inter","S
   background:linear-gradient(135deg,#0f4c81,#0e7490); }
 .filecard b { color:var(--ink); font-size:.95rem; word-break:break-all; }
 .filecard .fmeta { color:var(--muted); font-size:.8rem; }
+
+/* menu bar always visible on laptop/desktop screens (phones keep the normal collapsible menu) */
+@media (min-width: 769px) {
+[data-testid="stSidebarCollapseButton"], [data-testid="stExpandSidebarButton"],
+[data-testid="stSidebarHeader"] button { display:none !important; }
+[data-testid="stSidebar"][data-collapsed="true"], [data-testid="stSidebar"] {
+  transform:none !important; visibility:visible !important; margin-left:0 !important;
+  min-width:210px !important; max-width:210px !important; width:210px !important; }
+.stApp:has([data-testid="stSidebar"][data-collapsed="true"]) .block-container { padding-top:1rem; }
+}
