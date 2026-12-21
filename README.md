@@ -39,15 +39,41 @@ any model code, run `python run_all.py` and commit those three folders again.
 3. Deploy. The ready-made models are in the repo, so the app starts in seconds, also after the
    free server sleeps or is rebooted (it never retrains unless a model file is unusable).
 
-## Results (hold-out, 70 patients)
-XGBoost accuracy 0.914, AUC 0.970. Ensemble defers 6/70 ("Further Medical Evaluation Required").
-Full numbers and the paper comparison: `docs/comparison.md`. Choices not fixed by the paper:
-`docs/ASSUMPTIONS.md`.
+## Structure follows the IEEE paper
+Section by section map (tables, figures, code, output files): `docs/paper_map.md`.
+I Introduction, II Related work, VII Conclusion are the paper's text; III Methods is
+`src/data.py`, `models.py`, `evaluate.py`, `explain.py`, `uncertainty.py`, `audit.py`;
+IV Results are `results/tables/table2..table5` and `results/figures/fig1..fig5`;
+VI Limitations are at the end of this file and on the app's About page.
+
+## Results (real output of `python run_all.py`, 70 hold-out patients, threshold 0.5)
+| Model | Accuracy | ROC-AUC | Where |
+|---|---|---|---|
+| DNN (paper settings) | 0.800 | 0.911 | Table III |
+| Random forest | 0.914 | 0.943 | Table III |
+| SVM | 0.786 | 0.885 | Table III |
+| XGBoost | 0.914 | 0.970 | Table III |
+| **DNN (main model, extension)** | **0.857** (CI 0.771-0.943) | **0.926** (0.851-0.978) | `table_main_dnn_holdout.csv` |
+
+The **main model is the DNN**, as requested. It is the paper's network with log-scaled markers and
+5 networks averaged; chosen on development-set CV only (CV acc 0.845, AUC 0.901 against 0.824,
+0.879 for the paper DNN). It is still below XGBoost (CV 0.896 / 0.959), exactly as the paper
+reports, because the data are small and have many missing values. Combined with the paper's
+deferral rule (25-model XGBoost ensemble) the app defers 10 of 70 hold-out patients and is right
+on 56 of the other 60 (0.933). Numbers vs the paper: `docs/comparison.md`. Choices the paper does
+not fix: `docs/ASSUMPTIONS.md`.
+
+## Scan images (CT, ultrasound)
+The paper's data are blood tests and tumour markers only, no images. The **Scan upload** page
+checks an uploaded image but shows **no prediction**: no labelled benign/malignant scan dataset
+was reachable, and a number from a model trained on nothing would be invented. A screenshot
+with several scans and captions cannot be analysed. If you supply a real labelled scan dataset,
+a scan model can be trained and dropped in as `models/scan_model.keras` (`src/scan.py`).
 
 ## App views
 - **Layout:** compact desktop layout; every page fits one screen (checked at 1366×768 and
   1440×900), long content is split into tabs and page buttons instead of scrolling. Left
-  sidebar with four pages: Patients, Quick check, Model performance, About.
+  sidebar with five pages: Patients, Quick check, Scan upload, Model performance, About.
   Screenshots: `docs/screenshots/app_*.png`.
 - **Patients:** every patient by name, grouped by the date they were created, 6 per page with Prev/Next, with search,
   date filter, sort, last upload and latest result. Click anywhere on a row to open that
@@ -69,7 +95,7 @@ Full numbers and the paper comparison: `docs/comparison.md`. Choices not fixed b
 `VirtualDevice` emulates the ESP32 firmware with the same serial protocol as CLAUDE.md:
 the app sends `LABEL,p,s\n`, the device replies `STATE,label,r,g,b\n` (or `ERR,reason\n`).
 The "Virtual device" panel has five views: Device board (OLED 128x64, RGB LED, 10-LED bar,
-buzzer with playable sound), Result screen (big SCREEN POSITIVE / NEGATIVE / RECHECK), Test strip,
+buzzer with sound: plays by itself when a result arrives, mute switch), Result screen (big SCREEN POSITIVE / NEGATIVE / RECHECK), Test strip,
 Gauge, and Serial & GPIO. It is also on each patient's page. It is drawn
 only from the STATE reply, and updates after every prediction while connected.
 
@@ -77,19 +103,19 @@ only from the STATE reply, and updates after every prediction while connected.
 1. **(0:00) Open** `streamlit run app/app.py`. Point to the red banner: research prototype,
    not a diagnosis. Say: 48 routine blood and tumour-marker values, trained on 279 patients,
    tested once on 70 patients it never saw.
-2. **(0:25) LOW case.** Pick `SUBJECT_ID 184 (recorded benign)`. Green "LOW risk", p 0.024.
+2. **(0:25) LOW case.** Pick `SUBJECT_ID 184 (recorded benign)`. Green "LOW risk", DNN p 0.084.
    Click **Connect** in the Virtual device panel: serial log shows
-   `TX LOW,0.024,0.024` then `RX STATE,LOW,0,255,0`; LED green, OLED shows "LOW".
-3. **(0:55) HIGH case.** Pick `SUBJECT_ID 2`. Red "HIGH risk", p 0.998. Panel updates by
-   itself: `STATE,HIGH,255,0,0`, red LED, GPIO 25 at 255. Show the SHAP waterfall: HE4 934
+   `TX LOW,0.084,0.024` then `RX STATE,LOW,0,255,0`; LED green, OLED shows "LOW".
+3. **(0:55) HIGH case.** Pick `SUBJECT_ID 2`. Red "HIGH risk", DNN p 0.999. Panel updates by
+   itself: `STATE,HIGH,255,0,0`, red LED, three long low beeps, GPIO 25 at 255. Show the SHAP waterfall: HE4 934
    and CA125 2444 push towards malignant.
 4. **(1:30) Deferred case.** Pick `SUBJECT_ID 3`. Amber "Further Medical Evaluation Required":
-   the 25 models disagree (s 0.278 > s_max 0.194). Point to the note that the single XGBoost
-   model would have said malignant. Device shows amber (R 255, G 120 PWM).
+   the DNN says 0.111 but the XGBoost ensemble says 0.330 with s 0.278 > s_max 0.194, so they
+   disagree. Point to the note that the single XGBoost model would have said malignant. Device shows amber (R 255, G 120 PWM).
 5. **(2:05) Missing data.** Open `SUBJECT_ID 339` (NEU blank): warning that missing NEU pushes
    towards benign. Explain this is a data-collection artefact, not biology.
 6. **(2:30) Edit a value.** On patient 184 type HE4 = 900 and watch p rise and the device follow.
-7. **(2:40) Model performance tab.** Confusion matrix (ensemble TP 28, FN 6, FP 1, TN 35),
+7. **(2:40) Model performance tab.** Confusion matrix (XGBoost ensemble TP 28, FN 6, FP 1, TN 35),
    classification report and accuracy graph, all on the 70 real hold-out patients.
 8. **(2:55) Close.** Click **Disconnect**: panel goes dark. Repeat: not a diagnosis.
 
@@ -101,7 +127,8 @@ only from the STATE reply, and updates after every prediction while connected.
   setting where tests are ordered differently.
 - SHAP shows associations learned by one XGBoost model, not causes, and explains the single
   model, not the 25-model ensemble.
-- The paper PDF was not available while building this; the method follows CLAUDE.md.
+- The DNN (main model) is less accurate than XGBoost on this dataset, also in the paper.
+- No scan (image) model exists; see Scan images above.
 - Results are reproducible bit-for-bit on the same machine; other OS or library versions may
   change the last digits.
 - The virtual device is a software model of the firmware. It cannot show physical faults

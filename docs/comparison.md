@@ -71,3 +71,19 @@ test probably used a slightly different model or seed. Ours equals our hold-out 
 
 ## Bugs found during the comparison
 None. No code was changed to close a gap.
+
+## Main DNN (extension, not in the paper), added 2026-12-21
+Development CV (5x5, 279 patients) chose "paper DNN + log markers + 5 seeds" by AUC:
+
+| DNN variant | CV acc | CV AUC |
+|---|---|---|
+| paper DNN | 0.824 ± 0.048 | 0.879 ± 0.050 |
+| + log markers | 0.832 ± 0.046 | 0.892 ± 0.045 |
+| 5 seeds averaged | 0.822 ± 0.045 | 0.885 ± 0.046 |
+| **log markers + 5 seeds (main)** | **0.845 ± 0.049** | **0.901 ± 0.044** |
+
+Hold-out, scored once after the choice: paper DNN acc 0.800 / AUC 0.911; main DNN acc 0.857
+(0.771-0.943) / AUC 0.926 (0.851-0.978), TP 28 FN 6 FP 4 TN 32. XGBoost stays higher (0.914 / 0.970),
+as in the paper; with n = 70 the intervals overlap. With the paper's deferral rule on the XGBoost
+ensemble plus a DNN/ensemble disagreement rule: 10/70 deferred, 56/60 correct on the rest.
+Files: `improve_dnn_*.csv`, `table_main_dnn_holdout.csv`, `main_dnn_decisions.csv`.

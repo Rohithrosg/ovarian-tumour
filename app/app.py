@@ -48,6 +48,7 @@ st.set_page_config(page_title="Ovarian tumour risk (research prototype)", page_i
 
 REQUIRED = [C.MODELS_DIR / "ensemble.joblib", C.MODELS_DIR / "xgboost.joblib",
             C.MODELS_DIR / "thresholds.json", C.TABLES_DIR / "holdout_ensemble.csv",
+            C.MODELS_DIR / "dnn_main.joblib",
             C.TABLES_DIR / "table2_cv.csv", C.FIGURES_DIR / "fig2_roc.png",
             C.CLEAN_CSV, C.SPLIT_JSON]
 
@@ -152,7 +153,8 @@ def show_result(r):
 </div>
 <div class='bar'><div class='fill' style='width:{r['p'] * 100:.1f}%;background:{colour}'></div>
 <div class='mark' title='0.5 threshold'></div></div>""", unsafe_allow_html=True)
-    st.markdown(f"<div class='stats'><div><span>p (ensemble mean)</span><b>{r['p']:.3f}</b></div>"
+    st.markdown(f"<div class='stats'><div><span>p (main DNN)</span><b>{r['p']:.3f}</b></div>"
+                f"<div><span>p ensemble (XGBoost)</span><b>{r['p_ens']:.3f}</b></div>"
                 f"<div><span>s (model disagreement)</span><b>{r['s']:.3f}</b></div>"
                 f"<div><span>tau / s_max</span><b>{r['tau']:.2f} / {r['s_max']:.3f}</b></div>"
                 f"<div><span>Missing values</span><b>{len(r['missing'])}</b></div></div>",
@@ -170,9 +172,12 @@ def show_result(r):
     if "NEU" in r["missing"]:
         st.warning("NEU is missing. Missing NEU pushes the model towards benign (50% of benign "
                    "but 1.2% of malignant patients had NEU missing). Interpret with care.")
+    if (r["p_ens"] >= 0.5) != (r["p"] >= 0.5):
+        st.info(f"The DNN (p = {r['p']:.3f}) and the XGBoost ensemble (p = {r['p_ens']:.3f}) "
+                f"are on opposite sides of 0.5, so the case is deferred.")
     if (r["xgb_p"] >= 0.5) != (r["p"] >= 0.5):
         st.warning(f"The SHAP plot explains the single XGBoost model (p = {r['xgb_p']:.3f}), "
-                   f"which puts this patient in a different class from the 25-model ensemble "
+                   f"which puts this patient in a different class from the main DNN "
                    f"(p = {r['p']:.3f}).")
 
 
@@ -316,13 +321,25 @@ def gauge_svg(state):
 </svg>"""
 
 
+# Sound design: one distinct tone per verdict so it can be told apart without looking.
+# LOW = 1 short soft beep, HIGH = 3 long low alarm beeps, DEFER = 2 short beeps (pattern from
+# src/device.py BUZZER, which is what the real buzzer on GPIO 14 will do).
+TONE_HZ = {"LOW": 1760, "HIGH": 880, "DEFER": 1320}
+
+
 def buzzer_wav(state) -> bytes:
     import io
     import wave
-    rate, f = 16000, 2400
-    beeps, ms = (state.buzzer["beeps"], state.buzzer["ms"]) if state else (0, 0)
-    t = np.arange(int(rate * ms / 1000)) / rate
-    tone = (0.35 * np.sin(2 * np.pi * f * t) * 32767).astype(np.int16)
+    rate = 22050
+    if state is None:
+        beeps, ms, f = 0, 0, 0
+    else:
+        beeps, ms = state.buzzer["beeps"], state.buzzer["ms"]
+        f = TONE_HZ[state.label]
+    n = int(rate * ms / 1000)
+    t = np.arange(n) / rate
+    env = np.minimum(1.0, np.minimum(np.arange(n), n - np.arange(n)) / (0.01 * rate))  # no clicks
+    tone = (0.4 * env * np.sin(2 * np.pi * f * t) * 32767).astype(np.int16)
     gap = np.zeros(int(rate * 0.15), dtype=np.int16)
     sig = np.concatenate([np.concatenate([tone, gap]) for _ in range(beeps)] or [gap])
     buf = io.BytesIO()
@@ -345,23 +362,29 @@ def device_panel(result):
                  key="dev_disconnect"):
         dev.disconnect()
         st.session_state["last_sent"] = None
+    new_msg = False
     if dev.connected:
         msg = (result["device_label"], round(result["p"], 3), round(result["s"], 3))
         if msg != st.session_state["last_sent"]:
             try:
                 dev.send(*msg)
+                new_msg = True
             except DeviceError as e:
                 st.error(f"Device error: {e}")
             st.session_state["last_sent"] = msg
     state = dev.read_state()
+    sound_on = st.toggle("Buzzer sound", value=True, key="dev_sound",
+                         help="Plays the buzzer pattern when the device receives a result: "
+                              "LOW 1 short beep, HIGH 3 long beeps, DEFER 2 short beeps.")
+    if state and sound_on:
+        # autoplay only on a freshly received result; the player below lets you replay it
+        st.audio(buzzer_wav(state), format="audio/wav", autoplay=new_msg)
     c3.caption(("🟢 Connected · showing the STATE reply" if dev.connected
                 else "⚪ Disconnected · click Connect to send the result"))
     view = st.radio("Output view", DEVICE_VIEWS, horizontal=True, key="dev_view",
                     label_visibility="collapsed")
     if view == "Device board":
         st.markdown(board_html(state), unsafe_allow_html=True)
-        if state:
-            st.audio(buzzer_wav(state), format="audio/wav")
     elif view == "Result screen":
         st.markdown(result_screen_html(state), unsafe_allow_html=True)
     elif view == "Test strip":
@@ -409,7 +432,8 @@ def patient_report(result, vals, recorded=None, patient_name="Entered patient") 
            f"PATIENT: {patient_name}", "-" * 50]
     out += [f"{f:<10} {v(f)}" for f in KEY_FEATURES]
     out += ["", "MODEL ANALYSIS", "-" * 50,
-            f"Malignancy probability (ensemble mean p): {result['p'] * 100:.1f}%",
+            f"Malignancy probability (main DNN, p):    {result['p'] * 100:.1f}%",
+            f"XGBoost ensemble mean probability:        {result['p_ens'] * 100:.1f}%",
             f"Model disagreement (ensemble SD s):       {result['s']:.3f}",
             f"Thresholds: tau {result['tau']:.2f}, s_max {result['s_max']:.3f}",
             f"Single XGBoost probability:               {result['xgb_p'] * 100:.1f}%",
@@ -939,6 +963,42 @@ def page_quick():
     return prediction_tab()
 
 
+def page_scan():
+    from src import scan
+    page_header("Scan upload", "Upload a CT or ultrasound image. Checked here; predicted only if "
+                               "a validated scan model exists.")
+    c1, c2 = st.columns([1, 1], gap="large")
+    with c1:
+        up = st.file_uploader("Scan image (JPG or PNG, one cropped scan)",
+                              type=["jpg", "jpeg", "png"], key="scan_up")
+        if up is not None:
+            st.image(up, caption=up.name, width=300)
+    with c2:
+        if up is None:
+            st.markdown("<div class='card'><h4>How this works</h4><p>The blood-marker model in "
+                        "this project was trained on tables of lab values, never on images. "
+                        "A scan needs its own model trained on labelled benign/malignant scans.</p>"
+                        "<p>Until such a model is installed, this page checks the file and "
+                        "<b>shows no prediction</b>, because any number would be invented.</p>"
+                        "</div>", unsafe_allow_html=True)
+        else:
+            r = scan.analyse_scan(up.getvalue())
+            if not r.ok:
+                st.error(r.message)
+            else:
+                st.markdown(f"<div class='card'><h4>Image check</h4><p>{r.width} x {r.height} "
+                            f"px · {'grey scan' if r.grayscale_like else 'coloured image'}</p>"
+                            f"</div>", unsafe_allow_html=True)
+                for w in r.warnings:
+                    st.warning(w)
+                if r.p is None:
+                    st.info(r.message)
+                else:
+                    st.metric("Scan model: malignancy probability", f"{r.p:.3f}")
+                    st.caption(r.message)
+    st.caption(C.DISCLAIMER)
+
+
 def page_performance():
     page_header("Model performance", "Real results on 70 hold-out patients the models never "
                                      "saw during training.")
@@ -957,10 +1017,12 @@ routine blood tests and tumour markers (HE4, CA125, CEA, AFP, blood counts, live
 results, age, menopause).</p>
 <h4>How it works</h4>
 <ol>
-<li>25 XGBoost models, each trained on a different resample of 279 real patients.</li>
-<li><b>p</b> = their average malignancy probability; <b>s</b> = how much they disagree.</li>
-<li>If the models are unsure or disagree, the app says <b>Further evaluation</b> instead of
-guessing. Otherwise it reports <b>High risk</b> or <b>Low risk</b>.</li>
+<li>The <b>main model is a deep neural network (DNN)</b>, trained on 279 real patients.
+<b>p</b> = its malignancy probability.</li>
+<li>25 XGBoost models (the paper's uncertainty method) give <b>s</b> = how much they disagree.</li>
+<li>If they are unsure, disagree with each other, or disagree with the DNN, the app says
+<b>Further evaluation</b> instead of guessing. Otherwise it reports <b>High risk</b> or
+<b>Low risk</b> from the DNN.</li>
 <li>SHAP shows which test values pushed the result up or down.</li>
 </ol>
 <h4>Data</h4>
@@ -1149,9 +1211,9 @@ def kpi(col, label, value, tone="blue"):
 
 
 PAGE_SIZE = 6
-PAGES = {"Patients": page_patients, "Quick check": page_quick,
+PAGES = {"Patients": page_patients, "Quick check": page_quick, "Scan upload": page_scan,
          "Model performance": page_performance, "About": page_about}
-ICONS = {"Patients": "👥", "Quick check": "⚡", "Model performance": "📊", "About": "ℹ️"}
+ICONS = {"Patients": "👥", "Quick check": "⚡", "Scan upload": "🩻", "Model performance": "📊", "About": "ℹ️"}
 
 
 def main():
@@ -1164,8 +1226,8 @@ def main():
             st.session_state["nav"] = "Patients"
         page = st.radio("Navigation", list(PAGES), key="nav", label_visibility="collapsed",
                         format_func=lambda p: f"{ICONS[p]}   {p}")
-        st.markdown(f"<div class='side-note'><b>{C.DISCLAIMER}</b><br>Model: 25 XGBoost "
-                    f"ensemble trained on 279 real patients (Lu et al.). Results on screen are "
+        st.markdown(f"<div class='side-note'><b>{C.DISCLAIMER}</b><br>Main model: DNN, "
+                    f"with a 25-model XGBoost uncertainty check, trained on 279 real patients (Lu et al.). Results on screen are "
                     f"for research and demonstration only.</div>", unsafe_allow_html=True)
     if page != "Patients" and "pid" in st.query_params:
         del st.query_params["pid"]

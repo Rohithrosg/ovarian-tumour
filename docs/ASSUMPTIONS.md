@@ -107,3 +107,25 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
   LED bar (round(10 p) lit) and the buzzer pattern (GPIO 14) are derived on the device side from
   the accepted line, so the ESP32 sketch in Phase 10 can mirror them.
 - App views: Device board, Result screen, Test strip (picture only), Gauge, Serial & GPIO.
+
+## Extensions added 2026-12-21 (NOT in the paper)
+- **DNN as the main model (requested by Mani).** The paper reports XGBoost as best and the DNN as
+  a weaker baseline; the paper tables (II to V) are unchanged and still show the paper DNN.
+  The app and device use a DNN with the paper's architecture and settings plus two changes,
+  chosen by development-set 5x5 CV only (`src/improve_dnn.py`, `results/tables/improve_dnn_*.csv`):
+  `log1p` on strongly right-skewed non-negative markers (skew > 1.5, found on training data),
+  and the average of 5 networks that differ only in seed (42..46). The hold-out set was scored
+  once, after the choice. Saved as `models/dnn_main.joblib` + `dnn_main_{0..4}.keras`.
+- **Decision rule with the DNN** (`uncertainty.decide_main`): the paper's deferral rule on the
+  25-model XGBoost ensemble (tau 0.50, s_max from development OOF) decides first; if it does not
+  defer, HIGH/LOW comes from the DNN probability at 0.5. If the DNN and the ensemble are on
+  opposite sides of 0.5 the case is deferred. This disagreement rule is our addition, fixed
+  before looking at the hold-out result. SHAP still explains the single XGBoost model.
+- **Scan upload** (`src/scan.py`): no labelled benign/malignant ovarian scan dataset could be
+  reached from the build environment (Mendeley, Kaggle, Zenodo, figshare, TCIA are blocked; the
+  public image sets found on GitHub are ultrasound for other tasks and were not used). So no
+  scan model exists and the page only validates the image and shows no prediction.
+  The paper itself states the data contain no imaging.
+- **Buzzer sound in the virtual device**: one tone per verdict (LOW 1760 Hz 1 beep, DEFER 1320 Hz
+  2 beeps, HIGH 880 Hz 3 long beeps), plays automatically when the device receives a result,
+  mute toggle. The serial protocol and OLED/LED layout are unchanged for Phase 10.
