@@ -48,11 +48,14 @@ def predict(patient) -> dict:
     p = float(dnn.predict_proba(X)[0, 1])          # main model: DNN
     decision = decide_main(p, p_ens, s, thr["tau"], thr["s_max"])
     ex = explainer(X)
+    votes_xgb = [float(m.predict_proba(X)[0, 1]) for m in ens]
+    Xt = dnn[:-1].transform(X)
+    votes_dnn = [float(n.predict_proba(Xt)[0, 1]) for n in dnn.named_steps["clf"].nets_]
     p_single = float(xgb.predict_proba(X)[0, 1])
     return {
         "p": p, "p_ens": p_ens, "s": s, "decision": decision, "device_label": DEVICE_LABEL[decision],
         "tau": thr["tau"], "s_max": thr["s_max"],
-        "xgb_p": p_single,
+        "xgb_p": p_single, "votes_xgb": votes_xgb, "votes_dnn": votes_dnn,
         "shap_values": dict(zip(feats, ex.values[0].tolist())),
         "shap_base": float(np.ravel(ex.base_values)[0]),
         "shap_explanation": ex[0],

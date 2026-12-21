@@ -153,11 +153,11 @@ def show_result(r):
 </div>
 <div class='bar'><div class='fill' style='width:{r['p'] * 100:.1f}%;background:{colour}'></div>
 <div class='mark' title='0.5 threshold'></div></div>""", unsafe_allow_html=True)
-    st.markdown(f"<div class='stats'><div><span>p (main DNN)</span><b>{r['p']:.3f}</b></div>"
-                f"<div><span>p ensemble (XGBoost)</span><b>{r['p_ens']:.3f}</b></div>"
-                f"<div><span>s (model disagreement)</span><b>{r['s']:.3f}</b></div>"
+    st.markdown(f"<div class='stats'><div><span>p · DNN</span><b>{r['p']:.3f}</b></div>"
+                f"<div><span>p · XGBoost</span><b>{r['p_ens']:.3f}</b></div>"
+                f"<div><span>s · spread</span><b>{r['s']:.3f}</b></div>"
                 f"<div><span>tau / s_max</span><b>{r['tau']:.2f} / {r['s_max']:.3f}</b></div>"
-                f"<div><span>Missing values</span><b>{len(r['missing'])}</b></div></div>",
+                f"<div><span>Missing</span><b>{len(r['missing'])}</b></div></div>",
                 unsafe_allow_html=True)
     reasons = []
     if max(r["p"], 1 - r["p"]) < r["tau"]:
@@ -213,7 +213,7 @@ def oled_svg(state, scale=3):
 def led_svg(state):
     r, g, b = (state.r, state.g, state.b) if state else (40, 40, 40)
     glow = f"filter: drop-shadow(0 0 10px rgb({r},{g},{b}));" if state else ""
-    return (f"<svg width='56' height='56' style='{glow}'><circle cx='28' cy='28' r='20' "
+    return (f"<svg class='{'ledglow' if state else ''}' width='56' height='56' style='{glow}'><circle cx='28' cy='28' r='20' "
             f"fill='rgb({r},{g},{b})' stroke='#444' stroke-width='3'/></svg>")
 
 
@@ -248,7 +248,7 @@ def board_html(state):
     <div>{oled_svg(state, scale=2)}<div class='pcb-lbl'>SSD1306 OLED 128×64 · I2C 0x3C</div></div>
     <div class='pcb-side'>
       <div class='pcb-item'>{led_svg(state)}<div class='pcb-lbl'>RGB LED · GPIO 25/26/27</div></div>
-      <div class='pcb-item'><div class='buzz'>{'♪ ' + buzz['pattern'] if buzz else '♪ silent'}</div>
+      <div class='pcb-item'><div class='buzz {'on' if buzz else ''}'>{'♪ ' + buzz['pattern'] if buzz else '♪ silent'}</div>
         <div class='pcb-lbl'>Buzzer · GPIO 14</div></div>
       <div class='pcb-item'><div class='verdict-chip' style='background:{vcol}'>{verdict}</div>
         <div class='pcb-lbl'>Screen result</div></div>
@@ -305,8 +305,9 @@ def gauge_svg(state):
         x1, y1 = cx + r * math.cos(a1), cy - r * math.sin(a1)
         return (f"<path d='M{x0:.1f},{y0:.1f} A{r},{r} 0 0 1 {x1:.1f},{y1:.1f}' stroke='{col}' "
                 f"stroke-width='22' fill='none'/>")
-    needle = (f"<line x1='{cx}' y1='{cy}' x2='{x:.1f}' y2='{y:.1f}' stroke='#111827' stroke-width='4' "
-              f"stroke-linecap='round'/><circle cx='{cx}' cy='{cy}' r='8' fill='#111827'/>") if state else ""
+    needle = (f"<g class='needle' style='--sweep:{-180 * p:.1f}deg'><line x1='{cx}' y1='{cy}' "
+              f"x2='{x:.1f}' y2='{y:.1f}' stroke='#111827' stroke-width='4' stroke-linecap='round'/>"
+              f"<circle cx='{cx}' cy='{cy}' r='8' fill='#111827'/></g>") if state else ""
     val = f"{p * 100:.1f}%" if state else "—"
     return f"""
 <svg width='320' height='190' viewBox='0 0 320 190'>
@@ -351,75 +352,173 @@ def buzzer_wav(state) -> bytes:
     return buf.getvalue()
 
 
-def device_panel(result):
+def device_panel(result, wide=False):
     dev = get_device()
-    st.subheader("Virtual device")
-    c1, c2, c3 = st.columns([1, 1, 1.6], vertical_alignment="center")
-    if c1.button("Connect", disabled=dev.connected, width="stretch", key="dev_connect"):
-        dev.connect()
-        st.session_state["last_sent"] = None
-    if c2.button("Disconnect", disabled=not dev.connected, width="stretch",
-                 key="dev_disconnect"):
-        dev.disconnect()
-        st.session_state["last_sent"] = None
-    new_msg = False
-    if dev.connected:
-        msg = (result["device_label"], round(result["p"], 3), round(result["s"], 3))
-        if msg != st.session_state["last_sent"]:
-            try:
-                dev.send(*msg)
-                new_msg = True
-            except DeviceError as e:
-                st.error(f"Device error: {e}")
-            st.session_state["last_sent"] = msg
-    state = dev.read_state()
-    sound_on = st.toggle("Buzzer sound", value=True, key="dev_sound",
-                         help="Plays the buzzer pattern when the device receives a result: "
-                              "LOW 1 short beep, HIGH 3 long beeps, DEFER 2 short beeps.")
-    if state and sound_on:
-        # autoplay only on a freshly received result; the player below lets you replay it
-        st.audio(buzzer_wav(state), format="audio/wav", autoplay=new_msg)
-    c3.caption(("🟢 Connected · showing the STATE reply" if dev.connected
-                else "⚪ Disconnected · click Connect to send the result"))
-    view = st.radio("Output view", DEVICE_VIEWS, horizontal=True, key="dev_view",
-                    label_visibility="collapsed")
-    if view == "Device board":
-        st.markdown(board_html(state), unsafe_allow_html=True)
-    elif view == "Result screen":
-        st.markdown(result_screen_html(state), unsafe_allow_html=True)
-    elif view == "Test strip":
-        st.markdown(f"<div class='strip-wrap'>{strip_svg(state)}</div>", unsafe_allow_html=True)
-        verdict = state.verdict if state else "—"
-        st.markdown(f"<div class='strip-key'><b>Result: {verdict}</b> · C = control line "
-                    f"(device working) · T = result line. Two lines = POSITIVE, only C = "
-                    f"NEGATIVE, faint T = RECHECK.<br>A picture for easy reading only: the model "
-                    f"gives a risk, not a test result. Not a diagnosis.</div>",
-                    unsafe_allow_html=True)
-    elif view == "Gauge":
-        g1, g2 = st.columns([1.3, 1], vertical_alignment="center")
-        g1.markdown(gauge_svg(state), unsafe_allow_html=True)
-        if state:
-            g2.markdown(f"<div class='verdict-chip big' style='background:"
-                        f"{VERDICT_COLOUR[state.verdict]}'>SCREEN {state.verdict}</div>"
-                        f"<div class='section-sub'>Needle = malignancy probability p. Right of "
-                        f"50% = positive. Unsure cases (s &gt; s_max) show RECHECK.</div>",
+    cl, cr = st.columns([1, 1.45], gap='large') if wide else (st.container(),) * 2
+    with cl:
+        st.subheader("Virtual device")
+        c1, c2, c3 = st.columns([1, 1, 1.6], vertical_alignment="center")
+        if c1.button("Connect", disabled=dev.connected, width="stretch", key="dev_connect"):
+            dev.connect()
+            st.session_state["last_sent"] = None
+        if c2.button("Disconnect", disabled=not dev.connected, width="stretch",
+                     key="dev_disconnect"):
+            dev.disconnect()
+            st.session_state["last_sent"] = None
+        new_msg = False
+        if dev.connected:
+            msg = (result["device_label"], round(result["p"], 3), round(result["s"], 3))
+            if msg != st.session_state["last_sent"]:
+                try:
+                    dev.send(*msg)
+                    new_msg = True
+                except DeviceError as e:
+                    st.error(f"Device error: {e}")
+                st.session_state["last_sent"] = msg
+        state = dev.read_state()
+        sound_on = st.toggle("Buzzer sound", value=True, key="dev_sound",
+                             help="Plays the buzzer pattern when the device receives a result: "
+                                  "LOW 1 short beep, HIGH 3 long beeps, DEFER 2 short beeps.")
+        if state and sound_on:
+            # autoplay only on a freshly received result; the player below lets you replay it
+            st.audio(buzzer_wav(state), format="audio/wav", autoplay=new_msg)
+        c3.caption(("🟢 Connected · showing the STATE reply" if dev.connected
+                    else "⚪ Disconnected · click Connect to send the result"))
+        view = st.radio("Output view", DEVICE_VIEWS, horizontal=True, key="dev_view",
+                        label_visibility="collapsed")
+    with cr:
+        if view == "Device board":
+            st.markdown(board_html(state), unsafe_allow_html=True)
+        elif view == "Result screen":
+            st.markdown(result_screen_html(state), unsafe_allow_html=True)
+        elif view == "Test strip":
+            st.markdown(f"<div class='strip-wrap'>{strip_svg(state)}</div>", unsafe_allow_html=True)
+            verdict = state.verdict if state else "—"
+            st.markdown(f"<div class='strip-key'><b>Result: {verdict}</b> · C = control line "
+                        f"(device working) · T = result line. Two lines = POSITIVE, only C = "
+                        f"NEGATIVE, faint T = RECHECK.<br>A picture for easy reading only: the model "
+                        f"gives a risk, not a test result. Not a diagnosis.</div>",
                         unsafe_allow_html=True)
-    else:
-        if state:
-            rows = [{"GPIO": pin, "part": f"LED {v['colour']}", "duty": v["duty"],
-                     "level": v["level"], "avg V": v["volts"]} for pin, v in state.gpio.items()]
-            rows.append({"GPIO": 14, "part": "Buzzer", "duty": state.buzzer["beeps"],
-                         "level": state.buzzer["pattern"], "avg V": 0.0})
+        elif view == "Gauge":
+            g1, g2 = st.columns([1.3, 1], vertical_alignment="center")
+            g1.markdown(gauge_svg(state), unsafe_allow_html=True)
+            if state:
+                g2.markdown(f"<div class='verdict-chip big' style='background:"
+                            f"{VERDICT_COLOUR[state.verdict]}'>SCREEN {state.verdict}</div>"
+                            f"<div class='section-sub'>Needle = malignancy probability p. Right of "
+                            f"50% = positive. Unsure cases (s &gt; s_max) show RECHECK.</div>",
+                            unsafe_allow_html=True)
         else:
-            rows = [{"GPIO": pin, "part": c, "duty": 0, "level": "LOW", "avg V": 0.0}
-                    for pin, c in ((25, "LED R"), (26, "LED G"), (27, "LED B"), (14, "Buzzer"))]
-        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=178)
-    lines = [f"{e.time} {e.direction}  {e.text}" for e in dev.log[-20:]]
-    st.markdown("<div class='mini-title'>Serial log (TX app→device, RX device→app)</div>",
-                unsafe_allow_html=True)
-    with st.container(height=78, border=False):
-        st.code("\n".join(lines[::-1]) or "(empty)", language=None)
+            if state:
+                rows = [{"GPIO": pin, "part": f"LED {v['colour']}", "duty": v["duty"],
+                         "level": v["level"], "avg V": v["volts"]} for pin, v in state.gpio.items()]
+                rows.append({"GPIO": 14, "part": "Buzzer", "duty": state.buzzer["beeps"],
+                             "level": state.buzzer["pattern"], "avg V": 0.0})
+            else:
+                rows = [{"GPIO": pin, "part": c, "duty": 0, "level": "LOW", "avg V": 0.0}
+                        for pin, c in ((25, "LED R"), (26, "LED G"), (27, "LED B"), (14, "Buzzer"))]
+            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=178)
+    with cl:
+        lines = [f"{e.time} {e.direction}  {e.text}" for e in dev.log[-20:]]
+        st.markdown("<div class='mini-title'>Serial log (TX app→device, RX device→app)</div>",
+                    unsafe_allow_html=True)
+        with st.container(height=78, border=False):
+            st.code("\n".join(lines[::-1]) or "(empty)", language=None)
     st.session_state["device_state"] = state
+
+
+def votes_svg(result, w=560):
+    """Every model's own probability as a dot: 5 DNN networks and 25 XGBoost models."""
+    rows = [("DNN", "5 networks", result["votes_dnn"]), ("XGBoost", "25 models", result["votes_xgb"])]
+    x0, x1, h = 96, w - 16, 132
+
+    def X(v):
+        return x0 + (x1 - x0) * v
+    parts = [f"<svg viewBox='0 0 {w} {h}' xmlns='http://www.w3.org/2000/svg'>",
+             f"<rect x='{x0}' y='8' width='{X(.5) - x0}' height='{h - 38}' rx='8' fill='#e8f5e9'/>",
+             f"<rect x='{X(.5)}' y='8' width='{x1 - X(.5)}' height='{h - 38}' rx='8' fill='#fdecea'/>",
+             f"<line x1='{X(.5)}' y1='8' x2='{X(.5)}' y2='{h - 30}' stroke='#64748b' "
+             f"stroke-dasharray='4 3'/>"]
+    for r, (name, sub, votes) in enumerate(rows):
+        cy = 40 + r * 44
+        parts.append(f"<text x='8' y='{cy - 2}' font-size='12' font-weight='700' fill='#0f172a'>"
+                     f"{name}</text><text x='8' y='{cy + 11}' font-size='10' fill='#64748b'>{sub}</text>")
+        for i, v in enumerate(votes):
+            jy = cy + ((i * 7) % 7 - 3) * 4.5
+            col = "#c62828" if v >= .5 else "#2e7d32"
+            parts.append(f"<circle class='vdot' style='animation-delay:{i * 25}ms' cx='{X(v):.1f}' "
+                         f"cy='{jy}' r='4.5' fill='{col}' fill-opacity='.75' stroke='#fff'/>")
+        m = float(np.mean(votes))
+        parts.append(f"<rect x='{X(m) - 1.5:.1f}' y='{cy - 18}' width='3' height='36' rx='1.5' "
+                     f"fill='#0f172a'><title>mean {m:.2f}</title></rect>")
+    for t in (0, .25, .5, .75, 1):
+        parts.append(f"<text x='{X(t)}' y='{h - 14}' font-size='10' text-anchor='middle' "
+                     f"fill='#64748b'>{int(t * 100)}%</text>")
+    parts.append(f"<text x='{(x0 + X(.5)) / 2}' y='{h - 2}' font-size='10' text-anchor='middle' "
+                 f"fill='#2e7d32' font-weight='700'>leans benign</text><text x='{(X(.5) + x1) / 2}' "
+                 f"y='{h - 2}' font-size='10' text-anchor='middle' fill='#c62828' "
+                 f"font-weight='700'>leans malignant</text></svg>")
+    return "".join(parts)
+
+
+def ai_insights(result, vals, wide=True):
+    """Votes of every model, plain-language summary, percentiles and similar training patients."""
+    from src import insight
+    summary = insight.plain_summary(result, vals)
+    ctx = insight.percentile_context(vals)
+    near = insight.nearest_cases(vals)
+
+    def votes():
+        st.markdown("<div class='mini-title'>What each model says <span class='ai-tag'>ENSEMBLE "
+                    "VOTES</span></div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='vote-card'>{votes_svg(result)}</div>", unsafe_allow_html=True)
+
+    def words():
+        st.markdown("<div class='mini-title'>In plain words <span class='ai-tag'>RULE-BASED, NOT "
+                    "A CHATBOT</span></div>", unsafe_allow_html=True)
+        st.markdown("<ul class='ai-list'>" + "".join(f"<li>{t}</li>" for t in summary[:-1])
+                    + "</ul>", unsafe_allow_html=True)
+
+    def where():
+        st.markdown("<div class='mini-title'>Where this patient sits among 279 training patients"
+                    "</div>", unsafe_allow_html=True)
+        rows = "".join(
+            f"<div class='pct-row'><span class='nm'>{c['feature']}</span><div class='tr'>"
+            f"<i style='left:{c['percentile']:.0f}%'></i></div><span class='vl'>"
+            f"{c['value']:,.1f}</span></div>" for c in ctx)
+        st.markdown(f"<div class='vote-card'>{rows or 'No key values entered.'}</div>",
+                    unsafe_allow_html=True)
+
+    def similar():
+        st.markdown(f"<div class='mini-title'>Most similar training patients <span class='ai-tag'>"
+                    f"{near['n_malignant']} OF {near['k']} MALIGNANT</span></div>",
+                    unsafe_allow_html=True)
+        body = "".join(
+            f"<tr><td>#{c['subject_id']}</td><td>{c['recorded'].title()}</td>"
+            f"<td>{'-' if c['HE4'] is None else f'{c['HE4']:,.0f}'}</td>"
+            f"<td>{'-' if c['CA125'] is None else f'{c['CA125']:,.0f}'}</td>"
+            f"<td>{'-' if c['Age'] is None else f'{c['Age']:.0f}'}</td></tr>"
+            for c in near["cases"])
+        st.markdown(f"<div class='vote-card'><table class='near'><tr><th>ID</th><th>Recorded</th>"
+                    f"<th>HE4</th><th>CA125</th><th>Age</th></tr>{body}</table></div>",
+                    unsafe_allow_html=True)
+
+    if wide:
+        a, b = st.columns([1.15, 1], gap="large")
+        with a:
+            votes()
+            words()
+        with b:
+            where()
+            similar()
+    else:
+        with st.container(height=440, border=False):
+            votes()
+            words()
+            where()
+            similar()
+    st.caption("Built only from the trained models and the 279 development patients (never the "
+               "hold-out set). " + C.DISCLAIMER)
 
 
 def patient_report(result, vals, recorded=None, patient_name="Entered patient") -> str:
@@ -621,9 +720,12 @@ def prediction_tab():
     report = patient_report(result, vals, recorded, name)
     st.session_state["last_report"] = report
     with right:
-        tr, te, td, tp = st.tabs(["Result", "Why (SHAP)", "Virtual device", "Report"])
+        tr, ti, te, td, tp = st.tabs(["Result", "AI insights", "Why (SHAP)", "Virtual device",
+                                      "Report"])
         with tr:
             show_result(result)
+        with ti:
+            ai_insights(result, vals, wide=False)
         with te:
             explain_view(result)
         with td:
@@ -861,16 +963,27 @@ def patient_page(store, feats, pid):
   <div class='latest'><div class='lbl'>Latest result</div>{risk_chip(last)}</div>
 </div>""", unsafe_allow_html=True)
 
-    t_an, t_dev, t_up, t_rec, t_hist = st.tabs(["Analyse", "Virtual device", "Upload data",
-                                                "Records",
-                                         f"History ({len(hist)})"])
+    t_up, t_an, t_ai, t_dev, t_rec, t_hist = st.tabs(
+        ["Upload data", "Analyse", "AI insights", "Virtual device", "Records",
+         "History"])
+    msg = st.session_state.pop("upload_msg", None)
+    with t_ai:
+        pr1 = st.session_state.get("patient_result")
+        if pr1 and pr1[0] == pid:
+            ai_insights(pr1[2], pr1[3])
+        else:
+            st.info("Run a prediction in the Analyse tab first; the AI insights then appear here.")
     with t_dev:
         pr0 = st.session_state.get("patient_result")
         if pr0 and pr0[0] == pid:
-            device_panel(pr0[2])
+            device_panel(pr0[2], wide=True)
         else:
             st.info("Run a prediction in the Analyse tab first; the device then shows it.")
     with t_up:
+        if msg:
+            st.success(msg[0])
+            for w in msg[1]:
+                st.warning(w)
         st.markdown("<div class='section-sub'>Upload a CSV or Excel file: one row per test, "
                     "columns named like the template (HE4, CA125, Age ...). Censored values "
                     "such as >5000 are fine; blank = not measured.</div>", unsafe_allow_html=True)
@@ -900,7 +1013,6 @@ def patient_page(store, feats, pid):
             for i, fname in enumerate(files):
                 st.download_button(f"⬇  {fname}", store.upload_bytes(pid, fname),
                                    file_name=fname, key=f"file_{pid}_{i}")
-    msg = st.session_state.pop("upload_msg", None)
     with t_rec:
         if recs.empty:
             st.info("No records yet. Use the Upload data tab.")
@@ -917,12 +1029,8 @@ def patient_page(store, feats, pid):
             st.dataframe(h.rename(columns={"p": "malignancy p", "s": "disagreement s"}),
                          hide_index=True, width="stretch", height=300)
     with t_an:
-        if msg:
-            st.success(msg[0])
-            for w in msg[1]:
-                st.warning(w)
         if recs.empty:
-            st.info("This patient has no test records yet. Open **Upload data** to add a file.")
+            st.info("This patient has no test records yet. Open the **Upload data** tab to add a file.")
             return
         al, ar = st.columns([1, 1.05], gap="large")
         with al:
@@ -1007,6 +1115,19 @@ def page_performance():
 
 def page_about():
     page_header("About this project", "What it does, how it works, and its limits.")
+    st.markdown("""
+<div class='pipe'>
+<div class='node'><div class='n'>1</div><b>Blood tests</b><span>48 routine values: HE4, CA125, CEA,
+age and more. Blank = not measured.</span></div>
+<div class='node'><div class='n'>2</div><b>Deep neural network</b><span>5 networks give the main
+probability p of malignancy.</span></div>
+<div class='node'><div class='n'>3</div><b>25-model check</b><span>XGBoost models vote; their spread
+s shows how sure the answer is.</span></div>
+<div class='node'><div class='n'>4</div><b>Safety rule</b><span>Unsure or conflicting cases are
+sent for further evaluation.</span></div>
+<div class='node'><div class='n'>5</div><b>Result + device</b><span>High / Low / Recheck on screen
+and the ESP32 display.</span></div>
+</div>""", unsafe_allow_html=True)
     c1, c2 = st.columns([3, 2], gap="large")
     with c1:
         st.markdown("""
@@ -1206,26 +1327,30 @@ def page_header(title, subtitle):
 
 
 def kpi(col, label, value, tone="blue"):
+    shown = (f"<span class='cnt' style='--t:{value}'>{value}</span>"
+             if isinstance(value, (int, np.integer)) and not isinstance(value, bool) else value)
     col.markdown(f"<div class='okpi {tone}'><div class='l'>{label}</div>"
-                 f"<div class='v'>{value}</div></div>", unsafe_allow_html=True)
+                 f"<div class='v'>{shown}</div></div>", unsafe_allow_html=True)
 
 
 PAGE_SIZE = 6
 PAGES = {"Patients": page_patients, "Quick check": page_quick, "Scan upload": page_scan,
          "Model performance": page_performance, "About": page_about}
-ICONS = {"Patients": "👥", "Quick check": "⚡", "Scan upload": "🩻", "Model performance": "📊", "About": "ℹ️"}
 
 
 def main():
-    st.markdown(CSS, unsafe_allow_html=True)
+    theme = (Path(__file__).parent / "theme.css").read_text(encoding="utf-8")
+    st.markdown(CSS + f"<style>{theme}</style>", unsafe_allow_html=True)
     with st.sidebar:
         st.markdown("<div class='brand'><div class='logo'>OR</div><div><div class='t1'>"
-                    "Ovarian Risk</div><div class='t2'>Benign vs malignant · AI demo</div>"
+                    "Ovarian Risk</div><div class='t2'>AI screening demo</div>"
                     "</div></div>", unsafe_allow_html=True)
         if st.query_params.get("pid") and "nav" not in st.session_state:
             st.session_state["nav"] = "Patients"
         page = st.radio("Navigation", list(PAGES), key="nav", label_visibility="collapsed",
-                        format_func=lambda p: f"{ICONS[p]}   {p}")
+                        format_func=lambda p: p)
+        st.markdown("<div class='live'><i></i> Models loaded · DNN + XGBoost</div>",
+                    unsafe_allow_html=True)
         st.markdown(f"<div class='side-note'><b>{C.DISCLAIMER}</b><br>Main model: DNN, "
                     f"with a 25-model XGBoost uncertainty check, trained on 279 real patients (Lu et al.). Results on screen are "
                     f"for research and demonstration only.</div>", unsafe_allow_html=True)

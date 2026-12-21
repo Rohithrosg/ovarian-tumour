@@ -129,3 +129,14 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
 - **Buzzer sound in the virtual device**: one tone per verdict (LOW 1760 Hz 1 beep, DEFER 1320 Hz
   2 beeps, HIGH 880 Hz 3 long beeps), plays automatically when the device receives a result,
   mute toggle. The serial protocol and OLED/LED layout are unchanged for Phase 10.
+
+## Design and AI insights (2026-12-21)
+- "AI insights" is built only from the trained models and the 279 development patients: the 5 DNN
+  networks and 25 XGBoost models each give a probability (dots), the key values are placed
+  among the development patients (percentile), and the 5 most similar development patients are
+  listed (Euclidean distance on the 12 most important markers, log1p for skewed ones, blank =
+  development median). The hold-out set is never used.
+- The "in plain words" text is written by fixed rules from SHAP values and votes. It is not a
+  language model and says so on screen.
+- Patient page tab order is Upload data, Analyse, AI insights, Virtual device, Records, History.
+- Animations use CSS only and are switched off when the browser asks for reduced motion.
