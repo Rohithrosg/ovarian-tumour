@@ -232,23 +232,36 @@ def _patient_with_two_files(tmp_path):
     return at, store
 
 
-def test_previous_reports_keep_first_result_after_second_upload(tmp_path):
-    at, store = _patient_with_two_files(tmp_path)
+def test_second_file_replaces_first_and_old_result_goes_to_previous_reports(tmp_path):
+    from src.patients import PatientStore
+    from src.predict import features
+    at = app()
+    at.button(key="new_patient_btn").click().run()
+    at.text_input(key="np_name").input("Rohith")
+    at.button[-1].click().run()
+    store = PatientStore(tmp_path / "patients")
+    mk = lambda he4: ",".join(["HE4,CA125,NEU,Age"]) + f"\n{he4},30,60,50\n"
+    store.add_upload("P0001", "first.csv", mk("934.1").encode(), features())
     at.run()
-    for rid in ("R001", "R002"):
-        at.selectbox(key="rec_P0001").select(rid)
-        at.button(key="run_P0001").click().run()
-        assert not at.exception, at.exception
-    assert len(store.reports("P0001")) == 2
+    at.button(key="run_P0001").click().run()
+    assert not at.exception, at.exception
+    assert at.session_state["patient_result"][1] == "R001"
+    store.add_upload("P0001", "second.csv", mk("20").encode(), features())
+    at.session_state["patient_result"] = None
     at.run()
     assert not at.exception
-    assert "Previous reports" in [t.label for t in at.tabs]
-    sel = at.selectbox(key="prev_P0001")
+    assert at.selectbox(key="rec_P0001").options and len(at.selectbox(key="rec_P0001").options) == 1
+    assert "R002" in at.selectbox(key="rec_P0001").options[0]
+    assert not any("class='risk'" in m.value for m in at.markdown)       # no stale result shown
+    at.button(key="run_P0001").click().run()
+    assert at.session_state["patient_result"][1] == "R002"
+    assert len(store.reports("P0001")) == 2
+    sel = at.selectbox(key="prev_P0001_2")
     assert len(sel.options) == 2
-    texts = " ".join(t.value for t in at.text)
-    assert "OVARIAN TUMOUR RISK REPORT" in texts and "record R002" in texts
-    at.selectbox(key="prev_P0001").select_index(1).run()      # the older one
+    at.selectbox(key="prev_P0001_2").select_index(1).run()
     assert "record R001" in " ".join(t.value for t in at.text)
+    html = " ".join(m.value for m in at.markdown)
+    assert "second.csv" in html and "first.csv" not in html          # only the current file is shown
 
 
 def test_old_stored_result_and_old_predictions_do_not_crash(tmp_path):
@@ -264,7 +277,7 @@ def test_old_stored_result_and_old_predictions_do_not_crash(tmp_path):
     vals = {"HE4": 934.1, "CA125": 30.0, "NEU": 60.0, "Age": 50.0}
     for k in ("votes_xgb", "votes_dnn"):
         old.pop(k)
-    at.session_state["patient_result"] = ("P0001", "R001", old, vals)
+    at.session_state["patient_result"] = ("P0001", "R002", old, vals)
     at.run()
     assert not at.exception and not at.error, [e.value for e in at.error]
     assert any("What each model says" in m.value for m in at.markdown)

@@ -971,12 +971,12 @@ def previous_reports(store, pid, prof, recs, hist, feats):
         stamp = str(row["predicted_at"]).replace(":", "").replace("-", "").replace(" ", "-")
         name = next((n for n in saved if n == f"{row['record_id']}_{stamp}.txt"), None)
         items.append((row, name))
-    labels = [f"{r['record_id']}  ·  {_date(r['predicted_at'], '%d %b %Y, %H:%M')}  ·  "
-              f"{r['decision']}  ·  p {r['p'] * 100:.1f}%" for r, _ in items]
+    labels = [f"{len(items) - i}.  {r['record_id']}  ·  {_date(r['predicted_at'], '%d %b %Y, %H:%M')}  ·  "
+              f"{r['decision']}  ·  p {r['p'] * 100:.1f}%" for i, (r, _) in enumerate(items)]
     c1, c2 = st.columns([1.3, 1], gap="large")
     with c1:
-        pick = st.selectbox("Report", range(len(items)), format_func=lambda i: labels[i],
-                            key=f"prev_{pid}", label_visibility="collapsed")
+        choice = st.selectbox("Report", labels, key=f"prev_{pid}_{len(items)}", label_visibility="collapsed")
+        pick = labels.index(choice) if choice in labels else 0
         row, name = items[pick]
         if name:
             text, note = store.report_text(pid, name), "Report saved when the prediction ran."
@@ -1004,6 +1004,10 @@ def previous_reports(store, pid, prof, recs, hist, feats):
 def patient_page(store, feats, pid):
     prof = store.profile(pid)
     recs, hist = store.records(pid), store.predictions(pid)
+    # the CURRENT file is the newest upload; its records are what Analyse and Records show.
+    # Results of earlier files stay in History and Previous reports.
+    cur = recs[recs["source_file"] == recs["source_file"].iloc[-1]] if len(recs) else recs
+    cur_ids = set(cur["record_id"])
     last = hist["decision"].iloc[-1] if len(hist) else ""
     if st.button("←  All patients", key="back_to_list"):
         _open(None)
@@ -1022,7 +1026,7 @@ def patient_page(store, feats, pid):
   <div class='who'><div class='pname'>{_html.escape(prof['name'])}</div>
     <div class='pmeta'><span class='pid'>{prof['id']}</span> · {' · '.join(meta)}</div>
     {f"<div class='pnotes'>{_html.escape(prof['notes'])}</div>" if prof.get('notes') else ''}</div>
-  <div class='pstat'><span>Records</span><b>{len(recs)}</b></div>
+  <div class='pstat'><span>Records</span><b>{len(cur)}</b></div>
   <div class='pstat'><span>Predictions</span><b>{len(hist)}</b></div>
   <div class='pstat'><span>Latest p</span><b>{f"{hist['p'].iloc[-1] * 100:.1f}%" if len(hist) else "—"}</b></div>
   <div class='latest'><div class='lbl'>Latest result</div>{risk_chip(last)}</div>
@@ -1034,13 +1038,13 @@ def patient_page(store, feats, pid):
     msg = st.session_state.pop("upload_msg", None)
     with t_ai, guard("AI insights"):
         pr1 = st.session_state.get("patient_result")
-        if pr1 and pr1[0] == pid:
+        if pr1 and pr1[0] == pid and pr1[1] in cur_ids:
             ai_insights(pr1[2], pr1[3])
         else:
             st.info("Run a prediction in the Analyse tab first; the AI insights then appear here.")
     with t_dev:
         pr0 = st.session_state.get("patient_result")
-        if pr0 and pr0[0] == pid:
+        if pr0 and pr0[0] == pid and pr0[1] in cur_ids:
             device_panel(pr0[2], wide=True)
         else:
             st.info("Run a prediction in the Analyse tab first; the device then shows it.")
@@ -1049,43 +1053,51 @@ def patient_page(store, feats, pid):
             st.success(msg[0])
             for w in msg[1]:
                 st.warning(w)
-        st.markdown("<div class='section-sub'>Upload a CSV or Excel file: one row per test, "
-                    "columns named like the template (HE4, CA125, Age ...). Censored values "
-                    "such as >5000 are fine; blank = not measured.</div>", unsafe_allow_html=True)
-        up = st.file_uploader("Raw data file", type=["csv", "xlsx"], key=f"up_{pid}",
+        st.markdown("<div class='section-sub'>Upload a CSV or Excel file: one row per test. "
+                    "A new file replaces the current one. Earlier results stay under "
+                    "<b>Previous reports</b>.</div>", unsafe_allow_html=True)
+        gen = st.session_state.setdefault(f"upgen_{pid}", 0)
+        up = st.file_uploader("Raw data file", type=["csv", "xlsx"], key=f"up_{pid}_{gen}",
                               label_visibility="collapsed")
-        saved = st.session_state.setdefault("saved_uploads", set())
-        if up is not None and (pid, up.file_id) in saved:
-            st.caption(f"{up.name} is already saved to this patient.")
-        elif up is not None and st.button("Save file to this patient", type="primary",
-                                          key=f"save_{pid}"):
+        if up is not None:
             try:
                 new_ids, warns = store.add_upload(pid, up.name, up.getvalue(), feats)
-                saved.add((pid, up.file_id))
+                st.session_state[f"upgen_{pid}"] = gen + 1          # empties the upload box
                 st.session_state["upload_msg"] = (
-                    f"Stored {up.name}: {len(new_ids)} record(s) added ({', '.join(new_ids)}).",
-                    warns)
+                    f"Saved {up.name}: {len(new_ids)} record(s). It is now the current file; "
+                    f"click Run prediction in the Analyse tab to see its result.", warns)
+                st.session_state.pop("patient_result", None)
                 st.rerun()
             except PatientError as e:
                 st.error(str(e))
-        st.download_button("Download upload template (.csv)", template_csv(feats),
-                           file_name="patient_upload_template.csv", mime="text/csv",
-                           key=f"tmpl_{pid}")
-        files = store.uploads(pid)
-        if files:
-            st.markdown("<div class='section-sub'><b>Stored files</b></div>",
-                        unsafe_allow_html=True)
-            for i, fname in enumerate(files):
-                st.download_button(f"⬇  {fname}", store.upload_bytes(pid, fname),
-                                   file_name=fname, key=f"file_{pid}_{i}")
+        st.markdown("<div class='mini-title'>Current file</div>", unsafe_allow_html=True)
+        if len(cur):
+            stored = cur["source_file"].iloc[-1]
+            shown = stored.split("_", 1)[1] if "_" in stored else stored
+            try:
+                data = store.upload_bytes(pid, stored)
+            except PatientError:
+                data = None
+            fc1, fc2 = st.columns([5, 1.3], vertical_alignment="center")
+            fc1.markdown(
+                f"<div class='filecard'><span class='fic'>{_html.escape(shown.rsplit('.', 1)[-1].upper()[:4])}</span><span><b>"
+                f"{_html.escape(shown)}</b><br><span class='fmeta'>Uploaded "
+                f"{_date(cur['uploaded_at'].iloc[-1], '%d %b %Y, %H:%M')} · {len(cur)} record(s)"
+                f"{f' · {len(data) / 1024:.1f} KB' if data else ''}</span></span></div>",
+                unsafe_allow_html=True)
+            if data:
+                fc2.download_button("Download", data, file_name=shown, key=f"file_{pid}",
+                                    width="stretch")
+        else:
+            st.markdown("<div class='empty'>No file uploaded yet.</div>", unsafe_allow_html=True)
     with t_prev, guard("Previous reports"):
         previous_reports(store, pid, prof, recs, hist, feats)
     with t_rec:
-        if recs.empty:
+        if cur.empty:
             st.info("No records yet. Use the Upload data tab.")
         else:
-            show = recs[["record_id", "uploaded_at", "source_file"] + KEY_FEATURES].copy()
-            show["missing values"] = recs[feats].isna().sum(axis=1)
+            show = cur[["record_id", "uploaded_at", "source_file"] + KEY_FEATURES].copy()
+            show["missing values"] = cur[feats].isna().sum(axis=1)
             st.dataframe(show, hide_index=True, width="stretch", height=300)
     with t_hist:
         if hist.empty:
@@ -1096,16 +1108,16 @@ def patient_page(store, feats, pid):
             st.dataframe(h.rename(columns={"p": "malignancy p", "s": "disagreement s"}),
                          hide_index=True, width="stretch", height=300)
     with t_an:
-        if recs.empty:
+        if cur.empty:
             st.info("This patient has no test records yet. Open the **Upload data** tab to add a file.")
             return
         al, ar = st.columns([1, 1.05], gap="large")
         with al:
             c1, c2 = st.columns([2.2, 1], vertical_alignment="bottom")
-            rid = c1.selectbox("Record to analyse", recs["record_id"].tolist(),
-                               index=len(recs) - 1, key=f"rec_{pid}",
+            rid = c1.selectbox("Record to analyse", cur["record_id"].tolist(),
+                               index=len(cur) - 1, key=f"rec_{pid}",
                                format_func=lambda r: f"{r}  ·  uploaded "
-                               f"{_date(recs.set_index('record_id').loc[r, 'uploaded_at'], '%d %b %Y, %H:%M')}")
+                               f"{_date(cur.set_index('record_id').loc[r, 'uploaded_at'], '%d %b %Y, %H:%M')}")
             if c2.button("Run prediction", type="primary", key=f"run_{pid}", width="stretch"):
                 row = store.record(pid, rid)
                 vals = {f: (np.nan if pd.isna(row.get(f)) else float(row.get(f))) for f in feats}
@@ -1116,7 +1128,7 @@ def patient_page(store, feats, pid):
                 st.session_state["patient_result"] = (pid, rid, res, vals)
                 st.rerun()
             pr = st.session_state.get("patient_result")
-            if pr and pr[0] == pid:
+            if pr and pr[0] == pid and pr[1] in cur_ids:
                 _, prid, res, vals = pr
                 show_result(res)
                 rep = patient_report(res, vals, None, f"{pid} {prof['name']}, record {prid}")
@@ -1127,7 +1139,7 @@ def patient_page(store, feats, pid):
                 st.caption("Choose a record and click Run prediction. Each run is saved to "
                            "History.")
         with ar:
-            if pr and pr[0] == pid:
+            if pr and pr[0] == pid and pr[1] in cur_ids:
                 explain_view(pr[2])
             else:
                 st.markdown("<div class='empty'>The explanation chart appears here after a "

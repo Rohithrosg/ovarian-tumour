@@ -213,3 +213,10 @@ html, body, .stApp, [data-testid="stAppViewContainer"] { font-family: "Inter","S
 [data-testid="stTabs"] [data-baseweb="tab-border"] { display:none; }
 .near td { padding:.18rem .4rem !important; } .ai-list li { padding:.32rem .7rem; }
 .ai-list { gap:.3rem; } .pct-row { margin:.2rem 0; }
+.filecard { display:flex; align-items:center; gap:.9rem; background:#fff; border:1px solid var(--line);
+  border-radius:14px; box-shadow:var(--shadow); padding:.7rem 1rem; animation:rise .4s ease both; }
+.filecard .fic { width:42px; height:42px; border-radius:10px; flex:none; display:flex; align-items:center;
+  justify-content:center; font-size:.7rem; font-weight:800; color:#fff; letter-spacing:.04em;
+  background:linear-gradient(135deg,#0f4c81,#0e7490); }
+.filecard b { color:var(--ink); font-size:.95rem; word-break:break-all; }
+.filecard .fmeta { color:var(--muted); font-size:.8rem; }
