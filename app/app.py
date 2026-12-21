@@ -464,6 +464,8 @@ def votes_svg(result, w=560):
 def ai_insights(result, vals, wide=True):
     """Votes of every model, plain-language summary, percentiles and similar training patients."""
     from src import insight
+    if "votes_xgb" not in result or "votes_dnn" not in result:   # result made by an older version
+        result = predict(vals)
     summary = insight.plain_summary(result, vals)
     ctx = insight.percentile_context(vals)
     near = insight.nearest_cases(vals)
@@ -848,7 +850,7 @@ def patients_list(store, feats):
         kpi(k[2], "Latest: high risk", n_high, "high")
         kpi(k[3], "Latest: further evaluation", n_defer, "defer")
 
-    f1, f2, f3, f4, f5 = st.columns([3, 1.3, 1.3, 1.25, 1.15], vertical_alignment="bottom")
+    f1, f2, f3, f5 = st.columns([3, 1.3, 1.3, 1.2], vertical_alignment="bottom")
     q, day, order = "", "All dates", "Newest first"
     if patients:
         q = f1.text_input("Search", key="pt_search", placeholder="🔍  Search by name, code or ID",
@@ -860,9 +862,6 @@ def patients_list(store, feats):
         order = f3.selectbox("Sort", ["Newest first", "Oldest first", "Name A-Z",
                                       "Last activity"], key="pt_sort",
                              label_visibility="collapsed")
-    f4.download_button("⬇  Upload template", template_csv(feats),
-                       file_name="patient_upload_template.csv", mime="text/csv",
-                       key="tmpl_dl", width="stretch")
     if f5.button("＋  New patient", type="primary", width="stretch", key="new_patient_btn"):
         new_patient_dialog()
 
@@ -938,6 +937,67 @@ def patients_list(store, feats):
             st.rerun()
 
 
+from contextlib import contextmanager  # noqa: E402
+
+
+@contextmanager
+def guard(what):
+    """Keep one broken panel from taking the whole page down; say what failed."""
+    try:
+        yield
+    except Exception as e:  # noqa: BLE001 - Streamlit's own stop/rerun signals are re-raised
+        if type(e).__module__.startswith("streamlit"):
+            raise
+        st.error(f"{what} could not be shown ({type(e).__name__}: {e}). Run the prediction "
+                 f"again; if it keeps failing, tell the developer.")
+
+
+def previous_reports(store, pid, prof, recs, hist, feats):
+    """Every saved prediction of this patient, newest first, with its report to read or download.
+
+    Reports saved when the prediction ran are shown as they were. Predictions made before reports
+    were kept are rebuilt from the stored record with the current models (and labelled so).
+    """
+    if hist.empty:
+        st.info("No reports yet. Each time you run a prediction, its report is saved here, so the "
+                "result of an earlier file is still available after you upload a new one.")
+        return
+    saved = store.reports(pid)
+    items = []
+    for i, row in hist.iloc[::-1].reset_index(drop=True).iterrows():
+        stamp = str(row["predicted_at"]).replace(":", "").replace("-", "").replace(" ", "-")
+        name = next((n for n in saved if n == f"{row['record_id']}_{stamp}.txt"), None)
+        items.append((row, name))
+    labels = [f"{r['record_id']}  ·  {_date(r['predicted_at'], '%d %b %Y, %H:%M')}  ·  "
+              f"{r['decision']}  ·  p {r['p'] * 100:.1f}%" for r, _ in items]
+    c1, c2 = st.columns([1.3, 1], gap="large")
+    with c1:
+        pick = st.selectbox("Report", range(len(items)), format_func=lambda i: labels[i],
+                            key=f"prev_{pid}", label_visibility="collapsed")
+        row, name = items[pick]
+        if name:
+            text, note = store.report_text(pid, name), "Report saved when the prediction ran."
+        else:
+            try:
+                rec = store.record(pid, row["record_id"])
+                vals = {f: (np.nan if pd.isna(rec.get(f)) else float(rec.get(f))) for f in feats}
+                text = patient_report(predict(vals), vals, None,
+                                      f"{pid} {prof['name']}, record {row['record_id']}")
+                note = ("Rebuilt from the stored record with the current models (this prediction "
+                        "was made before reports were saved).")
+            except Exception as e:  # noqa: BLE001 - show, do not crash the page
+                text, note = "", f"Could not rebuild this report: {e}"
+        st.caption(note)
+        if text:
+            st.download_button("Download this report (.txt)", text,
+                               file_name=f"{pid}_{row['record_id']}_report.txt",
+                               mime="text/plain", key=f"prevdl_{pid}_{pick}")
+    with c2:
+        if text:
+            with st.container(height=330, border=False):
+                st.text(text)
+
+
 def patient_page(store, feats, pid):
     prof = store.profile(pid)
     recs, hist = store.records(pid), store.predictions(pid)
@@ -963,11 +1023,11 @@ def patient_page(store, feats, pid):
   <div class='latest'><div class='lbl'>Latest result</div>{risk_chip(last)}</div>
 </div>""", unsafe_allow_html=True)
 
-    t_up, t_an, t_ai, t_dev, t_rec, t_hist = st.tabs(
-        ["Upload data", "Analyse", "AI insights", "Virtual device", "Records",
-         "History"])
+    t_up, t_an, t_ai, t_dev, t_prev, t_rec, t_hist = st.tabs(
+        ["Upload data", "Analyse", "AI insights", "Virtual device", "Previous reports",
+         "Records", "History"])
     msg = st.session_state.pop("upload_msg", None)
-    with t_ai:
+    with t_ai, guard("AI insights"):
         pr1 = st.session_state.get("patient_result")
         if pr1 and pr1[0] == pid:
             ai_insights(pr1[2], pr1[3])
@@ -1013,6 +1073,8 @@ def patient_page(store, feats, pid):
             for i, fname in enumerate(files):
                 st.download_button(f"⬇  {fname}", store.upload_bytes(pid, fname),
                                    file_name=fname, key=f"file_{pid}_{i}")
+    with t_prev, guard("Previous reports"):
+        previous_reports(store, pid, prof, recs, hist, feats)
     with t_rec:
         if recs.empty:
             st.info("No records yet. Use the Upload data tab.")
@@ -1044,6 +1106,8 @@ def patient_page(store, feats, pid):
                 vals = {f: (np.nan if pd.isna(row.get(f)) else float(row.get(f))) for f in feats}
                 res = predict(vals)
                 store.save_prediction(pid, rid, res)
+                store.save_report(pid, rid, patient_report(
+                    res, vals, None, f"{pid} {prof['name']}, record {rid}"))
                 st.session_state["patient_result"] = (pid, rid, res, vals)
                 st.rerun()
             pr = st.session_state.get("patient_result")

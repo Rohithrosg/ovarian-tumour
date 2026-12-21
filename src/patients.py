@@ -201,6 +201,23 @@ class PatientStore:
         old = pd.read_csv(f) if f.exists() else None
         (pd.concat([old, row], ignore_index=True) if old is not None else row).to_csv(f, index=False)
 
+    def save_report(self, pid: str, record_id: str, text: str) -> str:
+        """Keep the report of one prediction so it can be opened later (Previous reports)."""
+        d = self._dir(pid) / "reports"
+        d.mkdir(exist_ok=True)
+        name = f"{record_id}_{_now().replace(':', '').replace('-', '').replace(' ', '-')}.txt"
+        (d / name).write_text(text, encoding="utf-8")
+        return name
+
+    def reports(self, pid: str) -> list:
+        """Saved report file names, newest first."""
+        d = self._dir(pid) / "reports"
+        return sorted((f.name for f in d.glob("*.txt")), reverse=True) if d.exists() else []
+
+    def report_text(self, pid: str, name: str) -> str:
+        f = self._dir(pid) / "reports" / _safe_name(name)
+        return f.read_text(encoding="utf-8") if f.exists() else ""
+
     def predictions(self, pid: str) -> pd.DataFrame:
         f = self._dir(pid) / "predictions.csv"
         return pd.read_csv(f) if f.exists() else pd.DataFrame(

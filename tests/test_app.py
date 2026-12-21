@@ -215,3 +215,64 @@ def test_quick_check_has_ai_insights_tab():
     at = app("Quick check")
     assert "AI insights" in [t.label for t in at.tabs]
     assert any("vote-card" in m.value for m in at.markdown)
+
+
+def _patient_with_two_files(tmp_path):
+    from src.patients import PatientStore
+    from src.predict import features
+    at = app()
+    at.button(key="new_patient_btn").click().run()
+    at.text_input(key="np_name").input("Rohith")
+    at.button[-1].click().run()
+    store = PatientStore(tmp_path / "patients")
+    for he4 in ("934.1", "20.0"):
+        row = {"HE4": he4, "CA125": "30", "NEU": "60", "Age": "50"}
+        store.add_upload("P0001", "v.csv", (",".join(row) + "\n" + ",".join(row.values()) + "\n").encode(),
+                         features())
+    return at, store
+
+
+def test_previous_reports_keep_first_result_after_second_upload(tmp_path):
+    at, store = _patient_with_two_files(tmp_path)
+    at.run()
+    for rid in ("R001", "R002"):
+        at.selectbox(key="rec_P0001").select(rid)
+        at.button(key="run_P0001").click().run()
+        assert not at.exception, at.exception
+    assert len(store.reports("P0001")) == 2
+    at.run()
+    assert not at.exception
+    assert "Previous reports" in [t.label for t in at.tabs]
+    sel = at.selectbox(key="prev_P0001")
+    assert len(sel.options) == 2
+    texts = " ".join(t.value for t in at.text)
+    assert "OVARIAN TUMOUR RISK REPORT" in texts and "record R002" in texts
+    at.selectbox(key="prev_P0001").select_index(1).run()      # the older one
+    assert "record R001" in " ".join(t.value for t in at.text)
+
+
+def test_old_stored_result_and_old_predictions_do_not_crash(tmp_path):
+    at, store = _patient_with_two_files(tmp_path)
+    # a prediction saved before reports existed (no report file)
+    from src.predict import predict
+    store.save_prediction("P0001", "R001", predict({"HE4": 934.1, "CA125": 30, "NEU": 60, "Age": 50}))
+    at.run()
+    assert not at.exception and not at.error, [e.value for e in at.error]
+    assert any("Rebuilt from the stored record" in c.value for c in at.caption)
+    # a result in the session that lacks the newer fields (made before a redeploy)
+    old = predict({"HE4": 934.1, "CA125": 30, "NEU": 60, "Age": 50})
+    vals = {"HE4": 934.1, "CA125": 30.0, "NEU": 60.0, "Age": 50.0}
+    for k in ("votes_xgb", "votes_dnn"):
+        old.pop(k)
+    at.session_state["patient_result"] = ("P0001", "R001", old, vals)
+    at.run()
+    assert not at.exception and not at.error, [e.value for e in at.error]
+    assert any("What each model says" in m.value for m in at.markdown)
+
+
+def test_patients_list_has_no_template_button(tmp_path):
+    at, _ = _patient_with_two_files(tmp_path)
+    at.query_params.clear()
+    at.session_state["nav"] = "Patients"
+    at.run()
+    assert not [b for b in at.get("download_button") if "template" in str(b.proto.label).lower()]
