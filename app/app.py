@@ -2,6 +2,8 @@
 Run from the project root:  streamlit run app/app.py"""
 import os
 import sys
+import html as _html
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -111,7 +113,7 @@ def patient_inputs(base: dict, key: str) -> dict:
                 choice = st.selectbox(f, opts, index=idx, key=f"{key}_{f}")
                 vals[f] = np.nan if choice == "blank" else float(choice[0])
             else:
-                v = st.number_input(f, value=number_or_none(base.get(f)), format="%.3f",
+                v = st.number_input(f, value=number_or_none(base.get(f)), format="%g",
                                     key=f"{key}_{f}", placeholder="blank (missing)")
                 vals[f] = np.nan if v is None else v
     with st.expander("Other features (40)"):
@@ -119,7 +121,7 @@ def patient_inputs(base: dict, key: str) -> dict:
         cols = st.columns(5)
         for i, f in enumerate(others):
             with cols[i % 5]:
-                v = st.number_input(f, value=number_or_none(base.get(f)), format="%.3f",
+                v = st.number_input(f, value=number_or_none(base.get(f)), format="%g",
                                     key=f"{key}_{f}", placeholder="blank")
                 vals[f] = np.nan if v is None else v
     return vals
@@ -808,13 +810,14 @@ def new_patient_dialog():
     with st.form("new_patient", clear_on_submit=True, border=False):
         name = st.text_input("Patient name or code", key="np_name", placeholder="e.g. PT-017")
         c1, c2 = st.columns(2)
-        year = c1.number_input("Year of birth (optional)", min_value=1900, max_value=2100,
-                               value=None, step=1, key="np_year")
+        dob = c1.date_input("Date of birth (optional)", value=None,
+                            min_value=date(1900, 1, 1), max_value=date.today(),
+                            format="DD/MM/YYYY", key="np_dob")
         notes = st.text_area("Notes (optional)", key="np_notes", height=80)
         st.caption("Use a code, not a real name, on the online demo.")
         if st.form_submit_button("Create patient", type="primary", width="stretch"):
             try:
-                pid = store.create_patient(name, year, notes)
+                pid = store.create_patient(name, None, notes, birth_date=dob.isoformat() if dob else None)
                 st.session_state["pt_msg"] = f"Created {pid}: {name.strip()}"
                 _open(pid)
                 st.rerun()
@@ -895,8 +898,8 @@ def patients_list(store, feats):
         with st.container(key=f"ptrow_{p['id']}"):
             st.markdown(f"""
 <div class='prow'>
-  <span class='pcell'><span class='avatar sm'>{_initials(p['name'])}</span>
-    <span><b>{p['name']}</b><br><span class='pid'>{p['id']}</span></span></span>
+  <span class='pcell'><span class='avatar sm'>{_html.escape(_initials(p['name']))}</span>
+    <span><b>{_html.escape(p['name'])}</b><br><span class='pid'>{_html.escape(p['id'])}</span></span></span>
   <span>{_date(p.get('created', ''), '%d %b %Y, %H:%M')}</span>
   <span>{p.get('records', 0)}</span>
   <span>{_date(p.get('last_upload', ''), '%d %b %Y, %H:%M') or '—'}</span>
@@ -1009,14 +1012,16 @@ def patient_page(store, feats, pid):
     if msg:
         st.success(msg)
     meta = [f"Created {_date(prof['created'], '%d %b %Y, %H:%M')}"]
-    if prof.get("birth_year"):
+    if prof.get("birth_date"):
+        meta.append(f"Born {_date(prof['birth_date'])}")
+    elif prof.get("birth_year"):
         meta.append(f"Born {prof['birth_year']}")
     st.markdown(f"""
 <div class='card profile'>
-  <div class='avatar'>{_initials(prof['name'])}</div>
-  <div class='who'><div class='pname'>{prof['name']}</div>
+  <div class='avatar'>{_html.escape(_initials(prof['name']))}</div>
+  <div class='who'><div class='pname'>{_html.escape(prof['name'])}</div>
     <div class='pmeta'><span class='pid'>{prof['id']}</span> · {' · '.join(meta)}</div>
-    {f"<div class='pnotes'>{prof['notes']}</div>" if prof.get('notes') else ''}</div>
+    {f"<div class='pnotes'>{_html.escape(prof['notes'])}</div>" if prof.get('notes') else ''}</div>
   <div class='pstat'><span>Records</span><b>{len(recs)}</b></div>
   <div class='pstat'><span>Predictions</span><b>{len(hist)}</b></div>
   <div class='pstat'><span>Latest p</span><b>{f"{hist['p'].iloc[-1] * 100:.1f}%" if len(hist) else "—"}</b></div>
@@ -1143,8 +1148,9 @@ def page_scan():
     with c1:
         up = st.file_uploader("Scan image (JPG or PNG, one cropped scan)",
                               type=["jpg", "jpeg", "png"], key="scan_up")
-        if up is not None:
-            st.image(up, caption=up.name, width=300)
+        scan_res = scan.analyse_scan(up.getvalue()) if up is not None else None
+        if scan_res is not None and scan_res.ok:
+            st.image(up.getvalue(), caption=up.name, width=300)
     with c2:
         if up is None:
             st.markdown("<div class='card'><h4>How this works</h4><p>The blood-marker model in "
@@ -1154,7 +1160,7 @@ def page_scan():
                         "<b>shows no prediction</b>, because any number would be invented.</p>"
                         "</div>", unsafe_allow_html=True)
         else:
-            r = scan.analyse_scan(up.getvalue())
+            r = scan_res
             if not r.ok:
                 st.error(r.message)
             else:

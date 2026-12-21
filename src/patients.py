@@ -111,7 +111,7 @@ class PatientStore:
             raise PatientError(f"Patient {pid} not found")
         return d
 
-    def create_patient(self, name: str, birth_year=None, notes: str = "") -> str:
+    def create_patient(self, name: str, birth_year=None, notes: str = "", birth_date=None) -> str:
         name = (name or "").strip()
         if not name:
             raise PatientError("Enter a name or code for the patient.")
@@ -121,12 +121,19 @@ class PatientStore:
                 raise PatientError("Year of birth looks wrong.")
         else:
             birth_year = None
+        if birth_date not in (None, ""):                 # a date (or ISO text) from the date picker
+            bd = datetime.strptime(str(birth_date)[:10], "%Y-%m-%d")
+            if not 1900 <= bd.year <= datetime.now().year or bd > datetime.now():
+                raise PatientError("Date of birth looks wrong.")
+            birth_date, birth_year = bd.strftime("%Y-%m-%d"), bd.year
+        else:
+            birth_date = None
         nums = [int(p.name[1:]) for p in self.root.iterdir() if _ID.match(p.name)]
         pid = f"P{(max(nums) + 1) if nums else 1:04d}"
         d = self.root / pid
         (d / "uploads").mkdir(parents=True)
         (d / "profile.json").write_text(json.dumps(
-            {"id": pid, "name": name[:100], "birth_year": birth_year, "notes": notes[:1000],
+            {"id": pid, "name": name[:100], "birth_year": birth_year, "birth_date": birth_date, "notes": notes[:1000],
              "created": _now()}, indent=2))
         return pid
 

@@ -276,3 +276,58 @@ def test_patients_list_has_no_template_button(tmp_path):
     at.session_state["nav"] = "Patients"
     at.run()
     assert not [b for b in at.get("download_button") if "template" in str(b.proto.label).lower()]
+
+
+def test_new_patient_date_of_birth_and_html_in_name(tmp_path):
+    import datetime as dt
+    from src.patients import PatientStore
+    at = app()
+    at.button(key="new_patient_btn").click().run()
+    at.text_input(key="np_name").input("<b>X</b><script>alert(1)</script>")
+    at.date_input(key="np_dob").set_value(dt.date(1990, 3, 5))
+    at.text_area(key="np_notes").input("<i>note</i>")
+    at.button[-1].click().run()
+    assert not at.exception, at.exception
+    prof = PatientStore(tmp_path / "patients").profile("P0001")
+    assert prof["birth_date"] == "1990-03-05" and prof["birth_year"] == 1990
+    html = " ".join(m.value for m in at.markdown if "class='card profile'" in m.value)
+    assert "<script>" not in html and "&lt;script&gt;" in html and "Born 05 Mar 1990" in html
+    assert "<i>note</i>" not in html
+
+
+def test_store_rejects_bad_input(tmp_path):
+    import pytest
+    from src.patients import PatientError, PatientStore
+    s = PatientStore(tmp_path / "p")
+    for bad in ("", "   ", None):
+        with pytest.raises(PatientError):
+            s.create_patient(bad)
+    with pytest.raises(PatientError):
+        s.create_patient("A", birth_date="2999-01-01")
+    with pytest.raises(PatientError):
+        s.create_patient("A", birth_date="1850-01-01")
+    pid = s.create_patient("A", birth_date="2000-02-29")
+    assert s.profile(pid)["birth_year"] == 2000
+    from src.predict import features
+    f = features()
+    for name, data in [("e.csv", b""), ("t.txt", b"hello"), ("x.csv", b"foo,bar\n1,2\n"),
+                       ("h.csv", b"HE4,CA125\n"), ("b.csv", b"\xff\xfe\x00bad")]:
+        with pytest.raises(PatientError):
+            s.add_upload(pid, name, data, f)
+    ids, warns = s.add_upload(pid, "n.csv", b"HE4,CA125,Age\nabc,>5000,61\n", f)
+    assert ids == ["R001"] and any("Non-numeric" in w for w in warns)
+    assert s.record(pid, "R001")["CA125"] == 5000
+
+
+def test_scan_page_handles_fake_and_real_images(tmp_path):
+    import io
+    import numpy as np
+    from PIL import Image
+    from src import scan
+    assert not scan.analyse_scan(b"not an image").ok
+    buf = io.BytesIO()
+    Image.fromarray((np.arange(300 * 300).reshape(300, 300) % 256).astype("uint8")).save(buf, "PNG")
+    r = scan.analyse_scan(buf.getvalue())
+    assert r.ok and r.p is None and "no prediction" in r.message.lower()
+    at = app("Scan upload")
+    assert not at.exception
