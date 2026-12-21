@@ -84,7 +84,8 @@ def test_device_panel_follows_state_reply():
     st_ = at.session_state["device_state"]
     assert (st_.label, st_.r, st_.g, st_.b) == ("HIGH", 255, 0, 0)
     log = at.code[-1].value
-    assert "TX  HIGH,0.998,0.001" in log and "RX  STATE,HIGH,255,0,0" in log
+    r = at.session_state["last_result"]
+    assert f"TX  HIGH,{r['p']:.3f},{r['s']:.3f}" in log and "RX  STATE,HIGH,255,0,0" in log
     # new prediction -> device updated again
     sel = at.selectbox(key="holdout_pick")
     sel.select([o for o in sel.options if o.startswith("SUBJECT_ID 3 ")][0]).run()

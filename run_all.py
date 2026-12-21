@@ -9,6 +9,8 @@ STEPS = [
     ("Phase 4: SHAP", ["-m", "src.explain"]),
     ("Phase 5: uncertainty", ["-m", "src.uncertainty"]),
     ("Phase 6: audit and noise", ["-m", "src.audit"]),
+    ("Main DNN (project model, extension)", ["-m", "src.main_model"]),
+    ("Fig. 1 pipeline", ["-m", "src.figures"]),
 ]
 
 

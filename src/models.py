@@ -1,6 +1,8 @@
 """The four models from CLAUDE.md, no tuning. Research prototype. Not a medical diagnosis."""
 import numpy as np
-from sklearn.base import BaseEstimator, ClassifierMixin
+import pandas as pd
+from scipy.stats import skew
+from sklearn.base import BaseEstimator, ClassifierMixin, TransformerMixin
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
@@ -65,6 +67,51 @@ class KerasDNN(BaseEstimator, ClassifierMixin):
         return (self.predict_proba(X)[:, 1] >= 0.5).astype(int)
 
 
+SKEW_LIMIT = 1.5
+
+
+class SkewLog(BaseEstimator, TransformerMixin):
+    """log1p on columns that are non-negative and strongly right-skewed in the TRAINING data.
+
+    Tumour markers such as HE4, CA125 and CA19-9 span several orders of magnitude; a network
+    fed standardised raw values is dominated by a few extreme patients.
+    """
+
+    def __init__(self, limit=SKEW_LIMIT):
+        self.limit = limit
+
+    def fit(self, X, y=None):
+        X = pd.DataFrame(X)
+        self.cols_ = [i for i, c in enumerate(X.columns)
+                      if X[c].notna().sum() > 3 and X[c].min() >= 0
+                      and skew(X[c].dropna()) > self.limit]
+        return self
+
+    def transform(self, X):
+        A = np.array(pd.DataFrame(X), dtype=float)
+        A[:, self.cols_] = np.log1p(A[:, self.cols_])
+        return A
+
+
+class BagDNN(BaseEstimator, ClassifierMixin):
+    """Average of n DNNs that differ only in their seed (same architecture as the paper)."""
+
+    def __init__(self, n=5, seed=SEED):
+        self.n = n
+        self.seed = seed
+
+    def fit(self, X, y):
+        self.nets_ = [KerasDNN(seed=self.seed + i).fit(X, y) for i in range(self.n)]
+        self.classes_ = np.array([0, 1])
+        return self
+
+    def predict_proba(self, X):
+        return np.mean([m.predict_proba(X) for m in self.nets_], axis=0)
+
+    def predict(self, X):
+        return (self.predict_proba(X)[:, 1] >= 0.5).astype(int)
+
+
 def _prep():
     return [("impute", SimpleImputer(strategy="median")), ("scale", StandardScaler())]
 
@@ -114,3 +161,40 @@ def load_model(name, path=None):
         model.named_steps["clf"].model_ = tf.keras.models.load_model(d / "dnn_net.keras")
         return model
     return joblib.load(d / f"{name.lower()}.joblib")
+
+
+# ---- main model of this project: DNN (paper architecture) + log markers + 5 seeds -------------
+MAIN_NETS = 5
+
+
+def make_main_dnn(seed: int = SEED):
+    """The DNN used for the app and device. Chosen on development CV only (src/improve_dnn.py)."""
+    return Pipeline([("log", SkewLog()), ("impute", SimpleImputer(strategy="median")),
+                     ("scale", StandardScaler()), ("clf", BagDNN(n=MAIN_NETS, seed=seed))])
+
+
+def save_main_dnn(model, path=None):
+    import joblib
+    from src.config import MODELS_DIR
+    d = path or MODELS_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    bag = model.named_steps["clf"]
+    for i, net in enumerate(bag.nets_):
+        net.model_.save(d / f"dnn_main_{i}.keras")
+    held = [net.model_ for net in bag.nets_]
+    for net in bag.nets_:
+        net.model_ = None
+    joblib.dump(model, d / "dnn_main.joblib")
+    for net, k in zip(bag.nets_, held):
+        net.model_ = k
+
+
+def load_main_dnn(path=None):
+    import joblib
+    import tensorflow as tf
+    from src.config import MODELS_DIR
+    d = path or MODELS_DIR
+    model = joblib.load(d / "dnn_main.joblib")
+    for i, net in enumerate(model.named_steps["clf"].nets_):
+        net.model_ = tf.keras.models.load_model(d / f"dnn_main_{i}.keras")
+    return model

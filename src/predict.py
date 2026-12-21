@@ -8,8 +8,8 @@ import pandas as pd
 
 from src import config as C
 from src.data import feature_columns, load_clean
-from src.models import load_model
-from src.uncertainty import DEVICE_LABEL, decide, predict_ensemble
+from src.models import load_main_dnn, load_model
+from src.uncertainty import DEVICE_LABEL, decide_main, predict_ensemble
 
 
 @lru_cache(maxsize=1)
@@ -19,7 +19,7 @@ def _artifacts():
     ens = joblib.load(C.MODELS_DIR / "ensemble.joblib")
     thr = json.loads((C.MODELS_DIR / "thresholds.json").read_text())
     feats = feature_columns(load_clean())
-    return xgb, ens, thr, feats, shap.TreeExplainer(xgb)
+    return xgb, ens, thr, feats, shap.TreeExplainer(xgb), load_main_dnn()
 
 
 def features() -> list:
@@ -41,15 +41,16 @@ def to_frame(patient) -> pd.DataFrame:
 
 
 def predict(patient) -> dict:
-    xgb, ens, thr, feats, explainer = _artifacts()
+    xgb, ens, thr, feats, explainer, dnn = _artifacts()
     X = to_frame(patient)
-    p, s = predict_ensemble(ens, X)
-    p, s = float(p[0]), float(s[0])
-    decision = decide(p, s, thr["tau"], thr["s_max"])
+    p_ens, s = predict_ensemble(ens, X)
+    p_ens, s = float(p_ens[0]), float(s[0])
+    p = float(dnn.predict_proba(X)[0, 1])          # main model: DNN
+    decision = decide_main(p, p_ens, s, thr["tau"], thr["s_max"])
     ex = explainer(X)
     p_single = float(xgb.predict_proba(X)[0, 1])
     return {
-        "p": p, "s": s, "decision": decision, "device_label": DEVICE_LABEL[decision],
+        "p": p, "p_ens": p_ens, "s": s, "decision": decision, "device_label": DEVICE_LABEL[decision],
         "tau": thr["tau"], "s_max": thr["s_max"],
         "xgb_p": p_single,
         "shap_values": dict(zip(feats, ex.values[0].tolist())),

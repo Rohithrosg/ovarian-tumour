@@ -136,3 +136,15 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def decide_main(p_dnn: float, p_ens: float, s: float, tau: float, s_max: float) -> str:
+    """Decision when the DNN is the main model (extension, not in the paper).
+
+    The paper's deferral rule runs on the XGBoost ensemble (p_ens, s). If it does not defer,
+    the label comes from the DNN probability. If the DNN and the ensemble are on opposite sides
+    of 0.5 the models disagree, so the case is deferred too.
+    """
+    if decide(p_ens, s, tau, s_max) == DEFER or (p_dnn >= 0.5) != (p_ens >= 0.5):
+        return DEFER
+    return HIGH if p_dnn >= 0.5 else LOW
