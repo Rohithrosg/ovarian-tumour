@@ -83,6 +83,9 @@ def ensure_artifacts():
     return True
 
 
+from src.auth_ui import require_login, sidebar_account  # noqa: E402
+
+_SIGNED_IN_AS = require_login()   # nothing below runs until the user has signed in
 ensure_artifacts()
 
 
@@ -1459,6 +1462,7 @@ def main():
             st.session_state["nav"] = "Patients"
         page = st.radio("Navigation", list(PAGES), key="nav", label_visibility="collapsed",
                         format_func=lambda p: p)
+        sidebar_account(_SIGNED_IN_AS)
         st.markdown("<div class='live'><i></i> Models loaded · DNN + XGBoost</div>",
                     unsafe_allow_html=True)
         st.markdown(f"<div class='side-note'><b>{C.DISCLAIMER}</b><br>Main model: DNN, "
