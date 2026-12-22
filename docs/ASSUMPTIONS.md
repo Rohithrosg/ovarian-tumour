@@ -140,3 +140,9 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
   language model and says so on screen.
 - Patient page tab order is Upload data, Analyse, AI insights, Virtual device, Records, History.
 - Animations use CSS only and are switched off when the browser asks for reduced motion.
+
+## Login (added 2026-12-22, not in the paper)
+- The app needs sign-in (`src/auth.py`, `src/auth_ui.py`). Passwords are stored only as salted PBKDF2-SHA256 hashes (600,000 rounds); accounts are keyed by SHA-256 of the e-mail, so neither the password nor the e-mail is in the repo.
+- Lock-out after 5 wrong tries (5 min, doubling each time), 30 min idle timeout, 8 h session limit, sign-out button, in-memory sign-in log.
+- More accounts: set `OVARIAN_USERS` (env) or Streamlit secret `auth_users` to JSON from `python -m src.auth <email>`. This replaces the built-in account.
+- Limits: it is a demo-grade login (in-memory lock-out resets on app restart; no password reset or 2FA). The older optional `APP_PASSWORD` patient-records lock is unchanged.
