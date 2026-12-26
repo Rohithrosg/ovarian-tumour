@@ -11,7 +11,7 @@ start on the right side (3V3, GND, G14, G27, G26, G25) need a female end that pu
 
 ## Pin table
 
-| Part | Part pin | ESP32 pin | Wire colour (3D guide) |
+| Part | Part pin | ESP32 pin | Wire colour (picture guide) |
 |---|---|---|---|
 | ESP32 | 3V3 (bottom right) | right red rail (+) | red |
 | ESP32 | GND (right side) | right blue rail (−) | black |
