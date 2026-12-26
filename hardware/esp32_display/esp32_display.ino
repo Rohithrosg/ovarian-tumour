@@ -30,8 +30,16 @@ const int PIN_OLED_SDA = 21, PIN_OLED_SCL = 22;
 const int PIN_LED_R = 25, PIN_LED_G = 26;   // the third channel (blue) does not exist: always 0
 const int PIN_BUZZER = 14;
 const int PIN_BUTTON = 27;
+// Set KEYPAD_REVERSED to 1 if the keypad header was wired from the other end
+// (keypad pin 1 to G23 ... pin 8 to G15). Normal wiring: pin 1 to G15 ... pin 8 to G23.
+#define KEYPAD_REVERSED 0
+#if KEYPAD_REVERSED
+byte ROW_PINS[4] = {23, 19, 18, 5};
+byte COL_PINS[4] = {17, 16, 4, 15};
+#else
 byte ROW_PINS[4] = {15, 4, 16, 17};
 byte COL_PINS[4] = {5, 18, 19, 23};
+#endif
 char KEYS[4][4] = {{'1', '2', '3', 'A'}, {'4', '5', '6', 'B'}, {'7', '8', '9', 'C'}, {'*', '0', '#', 'D'}};
 
 // ---------- same values as src/device.py ----------
