@@ -137,7 +137,7 @@ only from the STATE reply, and updates after every prediction while connected.
 - Not a medical device. Not for clinical use.
 
 ## ESP32 hardware (Phase 10)
-Wiring (3D guide `hardware/wiring_guide/index.html`, table `docs/WIRING.md`), sketch
+Wiring (picture guide `hardware/wiring_guide/picture_guide.html`, table `docs/WIRING.md`), sketch
 `hardware/esp32_display/`, Windows upload steps `hardware/README.md`, tests `hardware/TEST_CHECKLIST.md`.
 Quick PC check of a plugged-in board: `python tools/hw_selftest.py COM5`.
 Firmware parser test (needs g++): `python -m pytest tests/test_firmware_protocol.py`.

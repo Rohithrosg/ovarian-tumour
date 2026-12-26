@@ -2,7 +2,7 @@
 
 Research prototype. Not a medical diagnosis. The ESP32 only displays what the app sends.
 
-1. Wire it: open `hardware/wiring_guide/index.html` (3D step by step) and see `docs/WIRING.md`.
+1. Wire it: open `hardware/wiring_guide/picture_guide.html` (pictures, step by step) and see `docs/WIRING.md`.
 2. Install the USB driver, Arduino IDE, board package and 3 libraries (below).
 3. Upload `hardware/esp32_display/esp32_display.ino`.
 4. Run the checks in `hardware/TEST_CHECKLIST.md`.

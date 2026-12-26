@@ -6,7 +6,7 @@ Research prototype. Not a medical diagnosis. Tick each line. Write down anything
 - [ ] No wire touches the VIN pin. Nothing from the 5 V adapter goes to a breadboard hole.
 - [ ] Each LED has its own 220 Ω resistor; long leg on the resistor side.
 - [ ] OLED VCC is on the 3.3 V rail, not 5 V.
-- [ ] Wires match the table in `docs/WIRING.md` (colours in the 3D guide).
+- [ ] Wires match the table in `docs/WIRING.md` (colours in the picture guide).
 
 ## B. Power on and upload
 - [ ] ESP32 appears in Device Manager as a COM port.
