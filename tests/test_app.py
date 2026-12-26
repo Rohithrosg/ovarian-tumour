@@ -81,7 +81,7 @@ def test_editing_a_value_changes_prediction():
 
 def test_device_panel_follows_state_reply():
     at = run_for(2)                                   # HIGH
-    assert "Virtual device" in [h.value for h in at.subheader]
+    assert "Device" in [h.value for h in at.subheader]
     assert at.session_state["device_state"] is None   # not connected yet
     at.button(key="dev_connect").click().run()        # Connect
     st_ = at.session_state["device_state"]

@@ -25,7 +25,7 @@ def test_labels(dev, label, rgb, status, verdict):
     assert [t for *_, t in st.oled] == ["OVARIAN RISK DEMO", verdict, "p=0.123 s=0.045", status,
                                        "Not a diagnosis"]
     assert st.verdict == verdict and st.symbol == {"LOW": "-", "HIGH": "+", "DEFER": "?"}[label]
-    assert {pin: v["duty"] for pin, v in st.gpio.items()} == {25: rgb[0], 26: rgb[1], 27: rgb[2]}
+    assert {pin: v["duty"] for pin, v in st.gpio.items()} == {25: rgb[0], 26: rgb[1]}
     assert [(e.direction, e.text) for e in dev.log[-2:]] == [
         ("TX", f"{label},0.123,0.045"), ("RX", f"STATE,{label},{rgb[0]},{rgb[1]},{rgb[2]}")]
 

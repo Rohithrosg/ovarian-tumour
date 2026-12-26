@@ -5,7 +5,7 @@
 Reimplementation of "Explainable and Uncertainty-Aware Machine Learning for Ovarian Tumour
 Classification from Clinical Data" on the Lu et al. public dataset (349 patients, 48 features),
 plus two demo extensions that are not in the paper: a Streamlit app and a result display device
-(virtual for now, ESP32 later).
+(virtual, or a real ESP32 board: see `hardware/README.md`).
 
 ## Setup (Windows 11, PowerShell)
 ```powershell
@@ -135,3 +135,9 @@ only from the STATE reply, and updates after every prediction while connected.
   (broken LED, loose wire, wrong resistor, OLED address). When the ESP32 arrives (Phase 10),
   the panel will mirror the real board's STATE reply, but still look at the board itself.
 - Not a medical device. Not for clinical use.
+
+## ESP32 hardware (Phase 10)
+Wiring (picture guide `hardware/wiring_guide/picture_guide.html`, table `docs/WIRING.md`), sketch
+`hardware/esp32_display/`, Windows upload steps `hardware/README.md`, tests `hardware/TEST_CHECKLIST.md`.
+Quick PC check of a plugged-in board: `python tools/hw_selftest.py COM5`.
+Firmware parser test (needs g++): `python -m pytest tests/test_firmware_protocol.py`.

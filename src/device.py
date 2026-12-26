@@ -6,18 +6,21 @@ Protocol (115200 baud, ASCII, one line each way):
                   "ERR,reason\\n"         line rejected; the device keeps its previous state
 
 The device only displays a result; it does not detect anything.
+Hardware: ESP32 + OLED + red and green LED + buzzer (see hardware/README.md).
 Research prototype. Not a medical diagnosis.
 """
 from __future__ import annotations
 
 import math
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
 
 LABELS = ("LOW", "HIGH", "DEFER")
 LED_RGB = {"LOW": (0, 255, 0), "HIGH": (255, 0, 0), "DEFER": (255, 120, 0)}  # green, red, amber
-PIN_R, PIN_G, PIN_B = 25, 26, 27
+PIN_R, PIN_G = 25, 26      # red LED, green LED (DEFER = both on, looks amber). b is always 0
+PIN_BUTTON = 27            # push button to GND (clears the display)
 OLED_W, OLED_H = 128, 64
 OLED_STATUS = {"LOW": "Low risk", "HIGH": "High risk", "DEFER": "Further evaluation"}
 # Screening-style verdict shown big on the device. POSITIVE = the model flags high risk of
@@ -50,10 +53,10 @@ class DeviceState:
 
     @property
     def gpio(self) -> dict:
-        """PWM duty (0-255) and average volts on GPIO 25/26/27 (common-cathode LED)."""
+        """PWM duty (0-255) and average volts on GPIO 25 (red LED) and 26 (green LED)."""
         return {pin: {"colour": c, "duty": v, "volts": round(3.3 * v / 255, 2),
                       "level": "HIGH" if v == 255 else ("LOW" if v == 0 else "PWM")}
-                for pin, c, v in ((PIN_R, "R", self.r), (PIN_G, "G", self.g), (PIN_B, "B", self.b))}
+                for pin, c, v in ((PIN_R, "R", self.r), (PIN_G, "G", self.g))}
 
     @property
     def oled(self) -> list:
@@ -230,3 +233,98 @@ class VirtualDevice(Device):
         self.fw_label, self.fw_rgb = label, LED_RGB[label]
         r, g, b = self.fw_rgb
         return f"STATE,{label},{r},{g},{b}\n"
+
+
+def list_serial_ports() -> list[tuple[str, str]]:
+    """(device, description) for every serial port found, e.g. ('COM3', 'Silicon Labs CP210x')."""
+    try:
+        from serial.tools import list_ports
+    except ImportError:          # pyserial missing
+        return []
+    return [(p.device, p.description or "") for p in sorted(list_ports.comports(), key=lambda p: p.device)]
+
+
+class SerialDevice(Device):
+    """The real ESP32 over USB serial (115200 baud). Same interface as VirtualDevice.
+
+    Opening the port resets most ESP32 boards, so connect() waits for the boot to finish and then
+    sends a harmless 'PING' line: a device that answers 'ERR,...' (or STATE) is alive.
+    """
+
+    name = "ESP32 (serial)"
+
+    def __init__(self, port: str, baud: int = 115200, timeout: float = 3.0, boot_wait: float = 2.5,
+                 serial_factory=None):
+        super().__init__()
+        self.port, self.baud, self.timeout, self.boot_wait = port, baud, timeout, boot_wait
+        self._factory = serial_factory
+        self._ser = None
+
+    @property
+    def connected(self):
+        return self._ser is not None and bool(getattr(self._ser, "is_open", False))
+
+    def connect(self):
+        if self.connected:
+            return
+        try:
+            if self._factory is not None:
+                ser = self._factory(self.port, self.baud, self.timeout)
+            else:
+                import serial
+                ser = serial.Serial(self.port, self.baud, timeout=self.timeout, write_timeout=self.timeout)
+        except Exception as e:           # SerialException, ImportError, PermissionError ...
+            raise DeviceError(f"cannot open {self.port}: {e}") from None
+        self._ser = ser
+        self._log("--", f"opened {self.port} at {self.baud} baud")
+        time.sleep(self.boot_wait)       # ESP32 reboots when the port opens
+        try:
+            ser.reset_input_buffer()
+            self._write("PING\n")
+            reply = self._read_reply()
+        except DeviceError:
+            self._close()
+            raise DeviceError(f"{self.port} opened but the ESP32 did not answer. Is the sketch "
+                              "uploaded and the baud rate 115200?") from None
+        self._log("--", f"device answered: {reply.strip()}")
+
+    def _close(self):
+        ser, self._ser = self._ser, None
+        if ser is not None:
+            try:
+                ser.close()
+            except Exception:
+                pass
+
+    def disconnect(self):
+        if self._ser is not None:
+            self._close()
+            self._state = None
+            self._log("--", "disconnected")
+
+    def _write(self, line: str):
+        try:
+            self._ser.write(line.encode("ascii", errors="replace"))
+            self._ser.flush()
+        except Exception as e:
+            self._close()
+            raise DeviceError(f"serial write failed: {e}") from None
+
+    def _read_reply(self) -> str:
+        """Next line that starts with STATE or ERR; other lines (boot text) are skipped."""
+        deadline = time.monotonic() + self.timeout
+        while time.monotonic() < deadline:
+            try:
+                raw = self._ser.readline()
+            except Exception as e:
+                self._close()
+                raise DeviceError(f"serial read failed: {e}") from None
+            text = raw.decode("ascii", errors="replace")
+            if text.startswith(("STATE,", "ERR,")) and text.endswith("\n"):
+                return text
+        raise DeviceError("no reply from the device (timeout)")
+
+    def _transfer(self, line: str) -> str:
+        self._ser.reset_input_buffer()
+        self._write(line)
+        return self._read_reply()
