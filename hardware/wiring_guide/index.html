@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ESP32 wiring guide: 3D step by step</title>
+<meta name="claude:search" content="An animated 3D wiring guide for a beginner electronics build. An ESP32 board, OLED screen, two LEDs, buzzer, push button and 4x4 keypad are connected on a breadboard one step at a time, with colour-coded wires, a wiring table, and English and Tamil captions. Use play, pause, next step, or drag to turn the 3D view. Also called a Fritzing-style breadboard tutorial or connection diagram.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0b1322;--card:#121c31;--line:#243350;--txt:#e6edf8;--mut:#9fb0cc;--acc:#38bdf8;--ok:#22c55e;--warn:#f59e0b}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:15px/1.5 system-ui,-apple-system,"Segoe UI","Noto Sans Tamil",sans-serif}
+body{display:grid;grid-template-rows:auto 1fr auto;height:100vh;height:100dvh;overflow:hidden}
+header{display:flex;align-items:center;gap:14px;padding:8px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:16px;margin:0;font-weight:700;white-space:nowrap}
+#chips{display:flex;gap:5px;flex-wrap:wrap}
+.chip{width:28px;height:28px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--mut);font-weight:700;cursor:pointer}
+.chip.on{background:var(--acc);color:#04202e;border-color:var(--acc)}
+header .sp{flex:1}
+select,button,.btn{font:inherit;color:var(--txt)}
+select{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+.btn{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:5px 12px;cursor:pointer}
+.btn:hover{border-color:var(--acc)}
+main{display:grid;grid-template-columns:1fr 380px;min-height:0}
+#stage{position:relative;min-height:0;overflow:hidden}
+#gl{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#labels,#lines{position:absolute;inset:0;pointer-events:none}
+#lines{width:100%;height:100%}
+#lines line{stroke:#cbd5e1;stroke-width:1.2;opacity:.9}
+.lbl{position:absolute;left:0;top:0;white-space:nowrap;font-size:12.5px;font-weight:600;padding:2px 8px;border-radius:999px;background:rgba(10,18,34,.88);border:1px solid #64748b;color:#f1f5f9;will-change:transform}
+.lbl.tag{font-size:11.5px;border-width:2px;padding:1px 7px}
+.lbl .ta{display:block;font-size:11px;font-weight:400;color:#cbd5e1}
+#nextHint{position:absolute;right:16px;bottom:16px;background:var(--acc);color:#04202e;font-weight:700;border:0;border-radius:999px;padding:10px 20px;cursor:pointer;display:none;animation:pulse 1.3s infinite;font-size:15px}
+#nextHint.show{display:block}
+@keyframes pulse{50%{transform:scale(1.06)}}
+#hintDrag{position:absolute;left:12px;bottom:10px;color:var(--mut);font-size:12px;background:rgba(10,18,34,.6);padding:2px 8px;border-radius:6px}
+aside{border-left:1px solid var(--line);background:var(--card);overflow:auto;padding:14px 16px;min-height:0}
+#stepNo{color:var(--acc);font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:.04em}
+#stepTitle{font-size:20px;line-height:1.25;margin:4px 0 8px;font-weight:700}
+#stepText{margin:0 0 10px}
+.ta{display:block;color:#bcd0f0;font-size:14px;margin-top:3px}
+.en{display:block}
+body[data-lang=en] .ta{display:none}
+body[data-lang=ta] .en{display:none}
+body[data-lang=ta] .ta{color:var(--txt);font-size:15px;margin:0}
+ul#tips{margin:8px 0 12px;padding:0;list-style:none}
+ul#tips li{background:rgba(245,158,11,.1);border-left:3px solid var(--warn);padding:6px 10px;margin:6px 0;border-radius:0 8px 8px 0;font-size:13.5px}
+h3{margin:12px 0 6px;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+table{border-collapse:collapse;width:100%;font-size:13px}
+td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mut);font-weight:600}
+td i{display:inline-block;width:14px;height:14px;border-radius:50%;border:2px solid #94a3b8;vertical-align:middle}
+tr.now td{background:rgba(56,189,248,.15)} tr.done td{background:rgba(34,197,94,.1)}
+tr.grp td{background:#1a2742;font-weight:700;color:var(--acc)} tr.note td{color:var(--mut);font-size:12.5px}
+#wireRows tr:not(.done):not(.now){opacity:.55}
+#demoBox{margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:10px;background:#0e1730}
+.dbtn{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:5px 11px;cursor:pointer;margin:0 4px 6px 0;font-weight:700}
+.dbtn.on{background:var(--acc);color:#04202e;border-color:var(--acc)}
+#demoOut{font-size:13.5px;min-height:3.2em}
+.safe{margin-top:14px;font-size:12.5px;color:var(--mut);border-top:1px solid var(--line);padding-top:8px}
+footer{border-top:1px solid var(--line);padding:6px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+footer .btn{min-width:42px;text-align:center}
+#seekWrap{position:relative;flex:1;min-width:120px;height:20px}
+#seek{position:absolute;inset:0;width:100%;margin:0;accent-color:var(--acc)}
+footer label{color:var(--mut);font-size:13px;display:flex;gap:5px;align-items:center}
+#modal{position:fixed;inset:0;background:rgba(3,8,20,.75);display:none;align-items:center;justify-content:center;z-index:50;padding:14px}
+#modal.open{display:flex}
+#modalCard{background:var(--card);border:1px solid var(--line);border-radius:14px;max-width:760px;width:100%;max-height:92vh;overflow:auto;padding:16px 18px}
+#modalCard h2{margin:0 0 4px;font-size:18px}
+.mut{color:var(--mut);font-size:13px}
+/* capture mode (video) */
+body.capture{width:1280px;height:720px;grid-template-rows:auto 1fr 6px}
+body.capture footer{padding:0;border:0;height:6px;overflow:hidden}
+body.capture footer>*:not(#seekWrap){display:none}
+body.capture #seek{display:none}
+body.capture #hintDrag,body.capture #nextHint{display:none!important}
+body.capture #seekWrap{height:6px}
+#prog{position:absolute;left:0;top:0;height:6px;background:var(--acc);pointer-events:none;border-radius:3px}
+@media(max-width:860px){
+  body{grid-template-rows:auto 1fr auto;overflow:auto;height:auto}
+  main{grid-template-columns:1fr;grid-template-rows:56vh auto}
+  aside{border-left:0;border-top:1px solid var(--line)}
+  header h1{white-space:normal}
+}
+</style>
+</head>
+<body data-lang="both">
+<header>
+  <h1>ESP32 result display: wiring guide</h1>
+  <div id="chips"></div>
+  <span class="sp"></span>
+  <button class="btn" id="openTable">Wiring table / வயர் அட்டவணை</button>
+  <select id="lang" aria-label="Language"><option value="both">English + தமிழ்</option><option value="en">English</option><option value="ta">தமிழ்</option></select>
+</header>
+<main>
+  <div id="stage">
+    <canvas id="gl"></canvas>
+    <svg id="lines"></svg>
+    <div id="labels"></div>
+    <div id="hintDrag">Drag to turn · scroll to zoom</div>
+    <button id="nextHint">Next step ▶ / அடுத்த படி</button>
+  </div>
+  <aside>
+    <div id="stepNo"></div>
+    <div id="stepTitle"></div>
+    <p id="stepText"></p>
+    <ul id="tips"></ul>
+    <div id="wireBox"><h3>Wires in this step / இந்த படியின் வயர்கள்</h3><table><tbody id="wireRows"></tbody></table></div>
+    <div id="demoBox">
+      <h3 style="margin-top:0">Try the three results / மூன்று முடிவுகள்</h3>
+      <button class="dbtn" data-s="LOW">LOW</button><button class="dbtn" data-s="HIGH">HIGH</button><button class="dbtn" data-s="DEFER">DEFER</button><button class="dbtn" data-s="AUTO">Auto</button>
+      <div id="demoOut"></div>
+    </div>
+    <div class="safe"><b>Safety / பாதுகாப்பு:</b> ESP32 pins are 3.3 V. Never put the 5 V adapter on a pin. LEDs always need a resistor.<br>Research prototype. Not a medical diagnosis.</div>
+  </aside>
+</main>
+<footer>
+  <button class="btn" id="prevBtn" title="Previous step">⏮</button>
+  <button class="btn" id="playBtn" title="Play / pause (space)">▶</button>
+  <button class="btn" id="nextBtn" title="Next step">⏭</button>
+  <button class="btn" id="replayBtn" title="Replay this step">↻ Replay</button>
+  <div id="seekWrap"><div id="prog"></div><input id="seek" type="range" min="0" value="0" aria-label="Timeline"></div>
+  <label>Speed <select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
+  <label><input type="checkbox" id="pauseEach" checked> Pause after each step</label>
+  <button class="btn" id="resetView">Reset view</button>
+</footer>
+<div id="modal"><div id="modalCard">
+  <h2>Wiring table / வயர் இணைப்பு அட்டவணை</h2>
+  <p class="mut">ESP32 DevKit 30-pin. Match the wire colours in the 3D view. Research prototype. Not a medical diagnosis.</p>
+  <div id="fullTable"></div>
+  <p style="text-align:right"><button class="btn" id="closeTable">Close</button></p>
+</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* ===== Step text, wiring data (all numbers in millimetres) ===== */
+'use strict';
+
+const TABLE_Y = -8.5;          // table surface (bottom of breadboard)
+const ESP_CX = -50.8;          // ESP32 centre x
+const FAR = -11.43, NEAR = 11.43, FAR_H = -13.97, NEAR_H = 13.97;   // pin row z, free outer hole z
+const pinX = i => ESP_CX + (7 - i) * 2.54;                           // i = 0 at antenna end (right)
+const PINS_FAR  = ['EN','VP','VN','D34','D35','D32','D33','D25','D26','D27','D14','D12','D13','GND','VIN'];
+const PINS_NEAR = ['D23','D22','TX0','RX0','D21','D19','D18','D5','D17','D16','D4','D2','D15','GND','3V3'];
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const hole = (side, i) => V3(pinX(i), 0, side === 'far' ? FAR_H : NEAR_H);
+
+const RAIL = { n3v3: 20.32, ngnd: 22.86, fgnd: -22.86 };            // rail line z
+const rail = (name, x) => V3(x, 0, RAIL[name]);
+
+/* wires: from (ESP32 or component) to target. lane = z of the wire's middle part, h = peak height */
+const WIRES = [
+  // step 2: rails
+  { id:'w3v3', step:2, color:'#ef4444', cname:['Red','சிவப்பு'], tag:'3V3', from:hole('near',14), to:rail('n3v3',pinX(14)), h:9,
+    a:'ESP32 3V3 pin', b:'Front red rail (+)', note:['Gives 3.3 V to the rail','ரெயிலுக்கு 3.3 V தரும்'] },
+  { id:'wgn', step:2, color:'#111827', cname:['Black','கருப்பு'], tag:'GND', from:hole('near',13), to:rail('ngnd',pinX(13)), h:9,
+    a:'ESP32 GND pin (front side)', b:'Front blue rail (−)', note:['Ground for the front parts','முன் பக்க பாகங்களுக்கு GND'] },
+  { id:'wgf', step:2, color:'#111827', cname:['Black','கருப்பு'], tag:'GND', from:hole('far',13), to:rail('fgnd',pinX(13)), h:9,
+    a:'ESP32 GND pin (back side)', b:'Back blue rail (−)', note:['Ground for LEDs and buzzer','LED, பஸ்ஸருக்கு GND'] },
+  // step 3: OLED
+  { id:'oled_gnd', step:3, color:'#111827', cname:['Black','கருப்பு'], from:V3(55.88,0,8.89), to:rail('ngnd',55.88), h:6,
+    a:'OLED GND', b:'Front blue rail (−)', note:['Ground','GND'] },
+  { id:'oled_vcc', step:3, color:'#ef4444', cname:['Red','சிவப்பு'], from:V3(58.42,0,8.89), to:rail('n3v3',58.42), h:6,
+    a:'OLED VCC', b:'Front red rail (3.3 V)', note:['Power: 3.3 V only','மின்சாரம்: 3.3 V மட்டும்'] },
+  { id:'oled_scl', step:3, color:'#eab308', cname:['Yellow','மஞ்சள்'], tag:'GPIO22', from:hole('near',1), to:V3(60.96,0,8.89), lane:14.8, h:30,
+    a:'ESP32 GPIO22 (D22)', b:'OLED SCL', note:['I2C clock','I2C கடிகாரம்'] },
+  { id:'oled_sda', step:3, color:'#3b82f6', cname:['Blue','நீலம்'], tag:'GPIO21', from:hole('near',4), to:V3(63.5,0,8.89), lane:17.5, h:36,
+    a:'ESP32 GPIO21 (D21)', b:'OLED SDA', note:['I2C data','I2C தரவு'] },
+  // step 4: red LED
+  { id:'led_r_sig', step:4, color:'#f97316', cname:['Orange','ஆரஞ்சு'], tag:'GPIO25', from:hole('far',7), to:V3(-20.32,0,-11.43), lane:-16.5, h:12,
+    a:'ESP32 GPIO25 (D25)', b:'Resistor, left end', note:['Red LED signal','சிவப்பு LED சிக்னல்'] },
+  { id:'led_r_gnd', step:4, color:'#111827', cname:['Black','கருப்பு'], from:V3(-10.16,0,-8.89), to:rail('fgnd',-10.16), h:6,
+    a:'Red LED short leg (−)', b:'Back blue rail (−)', note:['Ground','GND'] },
+  // step 5: green LED
+  { id:'led_g_sig', step:5, color:'#22c55e', cname:['Green','பச்சை'], tag:'GPIO26', from:hole('far',8), to:V3(-2.54,0,-11.43), lane:-19.5, h:15,
+    a:'ESP32 GPIO26 (D26)', b:'Resistor, left end', note:['Green LED signal','பச்சை LED சிக்னல்'] },
+  { id:'led_g_gnd', step:5, color:'#111827', cname:['Black','கருப்பு'], from:V3(7.62,0,-8.89), to:rail('fgnd',7.62), h:6,
+    a:'Green LED short leg (−)', b:'Back blue rail (−)', note:['Ground','GND'] },
+  // step 6: buzzer
+  { id:'bz_sig', step:6, color:'#ec4899', cname:['Pink','இளஞ்சிவப்பு'], tag:'GPIO14', from:hole('far',10), to:V3(30.48,0,-11.43), lane:-23.5, h:22,
+    a:'ESP32 GPIO14 (D14)', b:'Buzzer + pin', note:['Buzzer signal','பஸ்ஸர் சிக்னல்'] },
+  { id:'bz_gnd', step:6, color:'#111827', cname:['Black','கருப்பு'], from:V3(38.1,0,-11.43), to:rail('fgnd',38.1), h:6,
+    a:'Buzzer − pin', b:'Back blue rail (−)', note:['Ground','GND'] },
+  // step 7: button
+  { id:'btn_sig', step:7, color:'#a855f7', cname:['Purple','ஊதா'], tag:'GPIO27', from:hole('far',9), to:V3(15.24,0,-11.43), lane:-21.5, h:19,
+    a:'ESP32 GPIO27 (D27)', b:'Button, back side', note:['Button signal','பட்டன் சிக்னல்'] },
+  { id:'btn_gnd', step:7, color:'#111827', cname:['Black','கருப்பு'], from:V3(15.24,0,8.89), to:rail('ngnd',15.24), h:6,
+    a:'Button, front side', b:'Front blue rail (−)', note:['Ground','GND'] },
+];
+
+/* keypad: 8 wires, ribbon pin order left to right = R1 R2 R3 R4 C1 C2 C3 C4 */
+const KEYPAD = [
+  { n:'R1', gpio:'D15', i:12, color:'#92400e', cname:['Brown','பழுப்பு'] },
+  { n:'R2', gpio:'D4',  i:10, color:'#f3f4f6', cname:['White','வெள்ளை'] },
+  { n:'R3', gpio:'D16', i:9,  color:'#9ca3af', cname:['Grey','சாம்பல்'] },
+  { n:'R4', gpio:'D17', i:8,  color:'#14b8a6', cname:['Teal','கடல்பச்சை'] },
+  { n:'C1', gpio:'D5',  i:7,  color:'#84cc16', cname:['Lime','எலுமிச்சை'] },
+  { n:'C2', gpio:'D18', i:6,  color:'#8b5cf6', cname:['Violet','கத்தரி'] },
+  { n:'C3', gpio:'D19', i:5,  color:'#fb7185', cname:['Rose','ரோஜா'] },
+  { n:'C4', gpio:'D23', i:0,  color:'#38bdf8', cname:['Sky blue','வான நீலம்'] },
+];
+KEYPAD.forEach((k, j) => {
+  WIRES.push({ id:'kp_' + k.n, step:8, color:k.color, cname:k.cname, from:hole('near', k.i),
+    to:V3(27.94 + 2.54 * j, 0, 11.43), lane:16 + j * 1.1, h:12 + j * 2.2,
+    a:'ESP32 GPIO' + k.gpio.slice(1) + ' (' + k.gpio + ')', b:'Keypad pin ' + (j + 1) + ' (' + k.n + ')',
+    note:[k.n.startsWith('R') ? 'Keypad row' : 'Keypad column', k.n.startsWith('R') ? 'கீபேட் வரிசை' : 'கீபேட் நெடுவரிசை'] });
+});
+
+/* ---- steps ---- */
+const STEPS = [
+ { id:0, title:['Meet your parts','உங்கள் பாகங்களைப் பாருங்கள்'],
+   text:['All your parts are on the table. Nothing is plugged in yet. The ESP32 is the small brain. It only shows a result on the screen, LEDs and buzzer. It does not detect anything.',
+         'எல்லா பாகங்களும் மேசையில் உள்ளன. இன்னும் எதுவும் இணைக்கப்படவில்லை. ESP32 சிறிய மூளை. அது முடிவை திரை, LED, பஸ்ஸரில் மட்டும் காட்டும்; எதையும் கண்டறியாது.'],
+   tips:[['Unplug the USB cable while you wire. Plug it in only at the last step.','வயர் இணைக்கும்போது USB கேபிளை கழற்றி வைக்கவும். கடைசி படியில் மட்டும் செருகவும்.'],
+         ['ESP32 pins are 3.3 V. Never connect the 5 V adapter to any pin.','ESP32 பின்கள் 3.3 V. 5 V அடாப்டரை எந்த பின்னிலும் இணைக்காதீர்கள்.']],
+   cam:{ pos:[10,215,330], tgt:[10,-4,50] }, acts:[], hold:5.5,
+   call:[{p:[-100,2,85],t:['ESP32 board','ESP32 போர்டு']},{p:[-45,16,85],t:['OLED screen','OLED திரை']},{p:[-15,9,80],t:['Red + green LED','சிவப்பு + பச்சை LED']},
+         {p:[15,5,84],t:['Resistors (2)','ரெசிஸ்டர் (2)']},{p:[40,6,86],t:['Push button','புஷ் பட்டன்']},{p:[62,12,85],t:['Buzzer','பஸ்ஸர்']},
+         {p:[112,4,100],t:['4×4 keypad','4×4 கீபேட்']},{p:[0,2,0],t:['Breadboard (830 holes)','பிரெட்போர்டு (830)'],dy:30}] },
+ { id:1, title:['Put the ESP32 on the breadboard','ESP32-ஐ பிரெட்போர்டில் வைக்கவும்'],
+   text:['Push the ESP32 into the left end of the breadboard. The USB socket points to the left. The two rows of pins sit on each side of the middle gap. One free hole is left outside each row. We use those free holes for wires.',
+         'ESP32-ஐ பிரெட்போர்டின் இடது முனையில் அழுத்தவும். USB சாக்கெட் இடது பக்கம் இருக்க வேண்டும். இரண்டு வரிசை பின்களும் நடுவிலுள்ள இடைவெளியின் இரு பக்கமும் இருக்கும். ஒவ்வொரு வரிசைக்கும் வெளியே ஒரு துளை காலியாக இருக்கும். அதில் வயர் இணைப்போம்.'],
+   tips:[['Press evenly with both thumbs. Do not bend the pins.','இரு கட்டைவிரலால் சமமாக அழுத்தவும். பின்களை வளைக்காதீர்கள்.']],
+   cam:{ pos:[-48,70,78], tgt:[-50,6,0] }, acts:[{part:'esp',dur:2.4}], hold:2.4,
+   call:[{p:[-78,12,0],t:['USB socket','USB சாக்கெட்'],dy:-28},{p:[-30,12,0],t:['Antenna end','ஆன்டெனா முனை'],dy:-28}] },
+ { id:2, title:['Power rails: 3V3 and GND','மின் ரெயில்: 3V3, GND'],
+   text:['Use three short wires. The ESP32 3V3 pin feeds the front red rail (+3.3 V). The two GND pins feed the blue rails (ground). Now every part can take power from the rails.',
+         'மூன்று குறுகிய வயர்கள். ESP32-ன் 3V3 பின் முன் சிவப்பு ரெயிலுக்கு (+3.3 V). இரண்டு GND பின்கள் நீல ரெயில்களுக்கு (தரை). இனி எல்லா பாகங்களும் ரெயிலிலிருந்து மின்சாரம் எடுக்கும்.'],
+   tips:[['Red = 3.3 V only. Never use VIN or 5 V for the parts.','சிவப்பு = 3.3 V மட்டும். பாகங்களுக்கு VIN அல்லது 5 V பயன்படுத்தாதீர்கள்.']],
+   cam:{ pos:[-62,62,58], tgt:[-62,2,6] }, acts:[{wire:'w3v3',dur:1.3},{wire:'wgn',dur:1.3},{wire:'wgf',dur:1.3}], hold:2.2, call:[] },
+ { id:3, title:['Connect the OLED screen','OLED திரையை இணைக்கவும்'],
+   text:['Push the OLED 4-pin header into the front half of the breadboard. GND and VCC go to the rails. SCL goes to GPIO22 and SDA goes to GPIO21.',
+         'OLED-ன் 4 பின்களை பிரெட்போர்டின் முன் பாதியில் செருகவும். GND, VCC ரெயிலுக்கு. SCL → GPIO22, SDA → GPIO21.'],
+   tips:[['Check the printed pin names on the OLED: GND, VCC, SCL, SDA.','OLED-ல் அச்சிட்ட பின் பெயர்களை சரிபார்க்கவும்: GND, VCC, SCL, SDA.'],
+         ['If the screen stays blank later, first check that SCL and SDA are not swapped.','பின்னர் திரை காலியாக இருந்தால் முதலில் SCL, SDA மாறி இருக்கிறதா என்று பாருங்கள்.']],
+   cam:{ pos:[5,95,125], tgt:[5,8,8] }, acts:[{part:'oled',dur:2.0},{wire:'oled_gnd',dur:1.0},{wire:'oled_vcc',dur:1.0},{wire:'oled_scl',dur:1.4},{wire:'oled_sda',dur:1.4}], hold:2.4,
+   call:[{p:[59.69,34,3.8],t:['OLED 0.96" (I2C, 0x3C)','OLED 0.96" (I2C)'],dy:-18}] },
+ { id:4, title:['Red LED with a resistor','சிவப்பு LED மற்றும் ரெசிஸ்டர்'],
+   text:['Place the 220 Ω resistor first, then the red LED. The LED long leg (+) is on the resistor side. The short leg (flat side) is on the GND wire side. The resistor protects the LED. Red means HIGH risk (POSITIVE).',
+         '220 Ω ரெசிஸ்டரை முதலில் வைக்கவும், பிறகு சிவப்பு LED. LED-ன் நீண்ட கால் (+) ரெசிஸ்டர் பக்கம். குறுகிய கால் (தட்டை பக்கம்) GND வயர் பக்கம். ரெசிஸ்டர் LED-ஐ பாதுகாக்கும். சிவப்பு = அதிக ஆபத்து (POSITIVE).'],
+   tips:[['Never connect an LED without its resistor.','ரெசிஸ்டர் இல்லாமல் LED-ஐ இணைக்காதீர்கள்.']],
+   cam:{ pos:[-14,88,42], tgt:[-12,3,-8] }, acts:[{part:'res_r',dur:1.5},{part:'led_r',dur:1.5},{wire:'led_r_sig',dur:1.6},{wire:'led_r_gnd',dur:1.1}], hold:2.2,
+   call:[{p:[-16.5,6,-8.9],t:['220 Ω resistor','220 Ω ரெசிஸ்டர்'],dy:-26,dx:-24},{p:[-12.7,2,-3.8],t:['Long leg (+)','நீண்ட கால் (+)'],dy:-60,dx:-26},{p:[-10.16,2,-3.8],t:['Short leg (−)','குறுகிய கால் (−)'],dy:-36,dx:34}] },
+ { id:5, title:['Green LED with a resistor','பச்சை LED மற்றும் ரெசிஸ்டர்'],
+   text:['Same as the red LED: resistor first, then the green LED, long leg towards the resistor. Green means LOW risk (NEGATIVE). When the result is "Further evaluation", both LEDs light together and look amber.',
+         'சிவப்பு LED போலவே: ரெசிஸ்டர், பிறகு பச்சை LED, நீண்ட கால் ரெசிஸ்டர் பக்கம். பச்சை = குறைந்த ஆபத்து (NEGATIVE). "மேலும் பரிசோதனை" என்றால் இரண்டு LED-யும் சேர்ந்து எரிந்து அம்பர் நிறத்தில் தெரியும்.'],
+   tips:[['Use a 220 Ω resistor (red, red, brown) for each LED.','ஒவ்வொரு LED-க்கும் 220 Ω ரெசிஸ்டர் (சிவப்பு, சிவப்பு, பழுப்பு).']],
+   cam:{ pos:[4,88,42], tgt:[4,3,-8] }, acts:[{part:'res_g',dur:1.5},{part:'led_g',dur:1.5},{wire:'led_g_sig',dur:1.6},{wire:'led_g_gnd',dur:1.1}], hold:2.2, call:[] },
+ { id:6, title:['Connect the buzzer','பஸ்ஸரை இணைக்கவும்'],
+   text:['Push the buzzer into the back half of the board. The pin marked + goes on the GPIO14 side. The other pin goes to the GND rail. It beeps 1 time for LOW, 3 times for HIGH, 2 times for further evaluation.',
+         'பஸ்ஸரை பிரெட்போர்டின் பின் பாதியில் செருகவும். + குறியுள்ள கால் GPIO14 பக்கம். மற்ற கால் GND ரெயிலுக்கு. LOW = 1 பீப், HIGH = 3 பீப், மேலும் பரிசோதனை = 2 பீப்.'],
+   tips:[['Use an ACTIVE buzzer (it beeps by itself when it gets 3.3 V).','ACTIVE பஸ்ஸர் பயன்படுத்தவும் (3.3 V கொடுத்தால் தானாக பீப் செய்யும்).']],
+   cam:{ pos:[30,88,42], tgt:[30,3,-8] }, acts:[{part:'buzzer',dur:1.8},{wire:'bz_sig',dur:2.0},{wire:'bz_gnd',dur:1.1}], hold:2.2,
+   call:[{p:[34.29,11,-3.8],t:['Active buzzer','ஆக்டிவ் பஸ்ஸர்'],dy:-24}] },
+ { id:7, title:['Add the push button','புஷ் பட்டனை சேர்க்கவும்'],
+   text:['Push the button across the middle gap. One side goes to GPIO27, the other side goes to the front GND rail. Pressing it connects GPIO27 to GND. It is optional: we can use it later as a Clear button.',
+         'பட்டனை நடு இடைவெளியின் மேல் குறுக்காக செருகவும். ஒரு பக்கம் GPIO27, மறு பக்கம் முன் GND ரெயிலுக்கு. அழுத்தினால் GPIO27 GND-உடன் இணையும். இது விருப்பமானது: பின்னர் Clear பட்டனாக பயன்படுத்தலாம்.'],
+   tips:[['The 4-leg button must sit across the gap, not along it.','4 கால் பட்டன் இடைவெளியின் குறுக்காக இருக்க வேண்டும், நீளவாக்கில் அல்ல.']],
+   cam:{ pos:[12,84,48], tgt:[12,2,0] }, acts:[{part:'button',dur:1.6},{wire:'btn_sig',dur:2.0},{wire:'btn_gnd',dur:1.1}], hold:2.2,
+   call:[{p:[17.78,6,0],t:['Push button','புஷ் பட்டன்'],dy:-24}] },
+ { id:8, title:['Connect the 4×4 keypad','4×4 கீபேடை இணைக்கவும்'],
+   text:['Plug the 8-pin end of the keypad cable into the front row of the breadboard. The pins from left to right are R1 R2 R3 R4 C1 C2 C3 C4. Connect each pin to the ESP32 pin shown in the table, using the same colour.',
+         'கீபேட் கேபிளின் 8 பின் முனையை பிரெட்போர்டின் முன் வரிசையில் செருகவும். இடமிருந்து வலமாக: R1 R2 R3 R4 C1 C2 C3 C4. அட்டவணையில் உள்ள ESP32 பின்களுடன் அதே நிறத்தில் இணைக்கவும்.'],
+   tips:[['Do not press keys while you plug the USB in (GPIO5 and GPIO15 are read at start-up).','USB செருகும்போது கீகளை அழுத்தாதீர்கள் (GPIO5, GPIO15 தொடக்கத்தில் படிக்கப்படும்).'],
+         ['If the keys give wrong letters later, the ribbon order is different. We will test it in Phase 10.','பின்னர் தவறான எழுத்துகள் வந்தால் ரிப்பன் வரிசை வேறு. Phase 10-ல் சோதிப்போம்.']],
+   cam:{ pos:[-4,100,95], tgt:[-4,2,22] }, acts:[{part:'plug',dur:2.2},{part:'keypad',dur:2.2,par:true},
+        ...KEYPAD.map(k => ({wire:'kp_' + k.n, dur:1.0}))], hold:2.6,
+   call:[{p:[36.83,3,13.97],t:['8-pin plug','8 பின் பிளக்'],dy:-26,dx:60},{p:[36.83,-6,104],t:['4×4 keypad','4×4 கீபேட்']}] },
+ { id:9, title:['Power on with USB','USB மூலம் இயக்கவும்'],
+   text:['Plug the USB cable into the ESP32 USB socket. Plug the other end into the 5 V 1 A adapter. The 5 V adapter only goes to the USB cable, never to a pin. The screen lights up. Try the three results below.',
+         'USB கேபிளை ESP32 USB சாக்கெட்டில் செருகவும். மறு முனையை 5 V 1 A அடாப்டரில் செருகவும். 5 V அடாப்டர் USB கேபிளுக்கு மட்டுமே, எந்த பின்னுக்கும் அல்ல. திரை ஒளிரும். கீழே மூன்று முடிவுகளையும் முயற்சிக்கவும்.'],
+   tips:[['Last check: no wire touches VIN. Every LED has its resistor. LED long legs are on the resistor side.','கடைசி சோதனை: எந்த வயரும் VIN-ஐ தொடக்கூடாது. ஒவ்வொரு LED-க்கும் ரெசிஸ்டர் உண்டு. LED நீண்ட கால் ரெசிஸ்டர் பக்கம்.'],
+         ['Demo values on the screen are not a real patient. Research prototype. Not a medical diagnosis.','திரையில் உள்ள மதிப்புகள் உண்மை நோயாளி அல்ல. ஆராய்ச்சி முன்மாதிரி. மருத்துவ நோயறிதல் அல்ல.']],
+   cam:{ pos:[-60,92,115], tgt:[-62,4,6] }, acts:[{part:'power',dur:1.6},{wire:'usb',dur:2.0},{power:true,dur:0.8}], hold:0,
+   demo:true, call:[{p:[-148,14,-8],t:['5 V 1 A adapter','5 V 1 A அடாப்டர்'],dy:-10},{p:[-95,12,0],t:['USB cable → ESP32','USB கேபிள் → ESP32'],dy:-34}] },
+];
+
+/* camera for the very last view after demo starts; also wide view for the finished build */
+const DEMO_STATES = {
+  LOW:   { p:0.123, s:0.034, verdict:'NEGATIVE', status:'Low risk', rgb:[0,255,0],   beeps:[1,0.18] },
+  HIGH:  { p:0.912, s:0.041, verdict:'POSITIVE', status:'High risk', rgb:[255,0,0],  beeps:[3,0.40] },
+  DEFER: { p:0.541, s:0.187, verdict:'RECHECK',  status:'Further evaluation', rgb:[255,120,0], beeps:[2,0.18] },
+};
+
+/* ===== 3D scene: parts, wires, timeline, render(t) ===== */
+'use strict';
+
+const clamp01 = x => Math.max(0, Math.min(1, x));
+const ease = x => { x = clamp01(x); return x * x * (3 - 2 * x); };
+const lerp = (a, b, u) => a + (b - a) * u;
+
+const stage = document.getElementById('stage');
+const canvas = document.getElementById('gl');
+const CAPTURE = /[?&]capture/.test(location.search);
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: CAPTURE });
+renderer.setPixelRatio(CAPTURE ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputEncoding = THREE.sRGBEncoding;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1322);
+scene.fog = new THREE.Fog(0x0b1322, 380, 700);
+const camera = new THREE.PerspectiveCamera(36, 16 / 9, 5, 1500);
+
+scene.add(new THREE.HemisphereLight(0xdfeaff, 0x1b2438, 0.85));
+const sun = new THREE.DirectionalLight(0xffffff, 0.95);
+sun.position.set(-70, 190, 120);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left:-190, right:190, top:150, bottom:-150, near:20, far:500 });
+sun.shadow.bias = -0.0006;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0x9db8ff, 0.35); fill.position.set(120, 80, -60); scene.add(fill);
+
+/* ---------- helpers ---------- */
+const M = (c, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color:c, roughness:0.55, metalness:0.05 }, o));
+function sh(m) { m.castShadow = true; m.receiveShadow = true; return m; }
+function box(w, h, d, mat, x = 0, y = 0, z = 0) { const m = sh(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat)); m.position.set(x, y, z); return m; }
+function cyl(r, h, mat, x = 0, y = 0, z = 0, seg = 20) { const m = sh(new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat)); m.position.set(x, y, z); return m; }
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); draw(g, w, h);
+  const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.encoding = THREE.sRGBEncoding; return t;
+}
+const METAL = () => M(0xc9ced6, { metalness: 0.8, roughness: 0.3 });
+const GOLD = () => M(0xd8b04a, { metalness: 0.8, roughness: 0.35 });
+const glowTex = canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.35, 'rgba(255,255,255,.55)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
+function glowSprite(color, size, parent, pos) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color, transparent:true, depthTest:false, depthWrite:false, blending:THREE.AdditiveBlending, opacity:0 }));
+  s.scale.set(size, size, 1); s.position.copy(pos); s.renderOrder = 10; parent.add(s); return s;
+}
+
+/* ---------- table + breadboard ---------- */
+const table = new THREE.Mesh(new THREE.PlaneGeometry(900, 700), M(0x0e1626, { roughness: 0.9 }));
+table.rotation.x = -Math.PI / 2; table.position.y = TABLE_Y - 0.05; table.receiveShadow = true; scene.add(table);
+
+function buildBoard() {
+  const BW = 165, BD = 55, BH = 8.5, PX = 10;
+  const top = canvasTex(BW * PX, BD * PX, (g, w, h) => {
+    g.fillStyle = '#efe7d2'; g.fillRect(0, 0, w, h);
+    const X = x => (x + BW / 2) * PX, Z = z => (z + BD / 2) * PX;
+    g.fillStyle = '#d3cab0'; g.fillRect(0, Z(-2.2), w, 4.4 * PX);                      // centre groove
+    g.fillStyle = '#34322d';
+    for (let k = -32; k <= 32; k++) {
+      const x = k * 2.54;
+      for (let j = 0; j < 5; j++) for (const s of [-1, 1]) g.fillRect(X(x) - 4, Z(s * (3.81 + 2.54 * j)) - 4, 8, 8);
+      for (const z of [20.32, 22.86, -20.32, -22.86]) g.fillRect(X(x) - 4, Z(z) - 4, 8, 8);
+    }
+    const line = (z, c) => { g.fillStyle = c; g.fillRect(X(-80), Z(z) - 1.5, 160 * PX, 3); };
+    line(18.9, '#d64545'); line(24.4, '#2f6fd6'); line(-18.9, '#d64545'); line(-24.4, '#2f6fd6');
+    g.font = 'bold 26px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const [z, sg, c] of [[20.32, '+', '#d64545'], [22.86, '−', '#2f6fd6'], [-20.32, '+', '#d64545'], [-22.86, '−', '#2f6fd6']]) { g.fillStyle = c; g.fillText(sg, X(-81.2), Z(z)); }
+    g.font = 'bold 22px Arial'; g.textAlign = 'left';
+    g.fillStyle = '#d64545'; g.fillText('3.3 V', X(66), Z(20.32)); g.fillStyle = '#2f6fd6'; g.fillText('GND', X(66), Z(22.86));
+    g.fillStyle = '#2f6fd6'; g.fillText('GND', X(66), Z(-22.86));
+    g.fillStyle = '#8c8573'; g.font = '20px Arial'; g.fillText('FRONT  (towards you)', X(-60), Z(26.2) - 4); g.fillText('BACK', X(-60), Z(-26.2) + 6);
+  });
+  const side = M(0xe6dec8, { roughness: 0.8 });
+  const mats = [side, side, new THREE.MeshStandardMaterial({ map:top, roughness:0.7 }), side, side, side];
+  const b = sh(new THREE.Mesh(new THREE.BoxGeometry(BW, BH, BD), mats)); b.position.y = -BH / 2; scene.add(b);
+}
+buildBoard();
+
+/* ---------- ESP32 ---------- */
+function buildESP() {
+  const g = new THREE.Group();
+  const PX = 20, L = 51, W = 26;
+  const top = canvasTex(L * PX, W * PX, (c, w, h) => {
+    c.fillStyle = '#10204a'; c.fillRect(0, 0, w, h);
+    c.strokeStyle = '#2b4a8f'; c.lineWidth = 4; c.strokeRect(6, 6, w - 12, h - 12);
+    c.fillStyle = '#0a1330'; c.fillRect(900, 40, 112, h - 80);                                   // antenna area
+    c.strokeStyle = '#d2a94c'; c.lineWidth = 5; c.beginPath(); c.moveTo(1000, 70);
+    for (let k = 0; k < 8; k++) { const y = 70 + k * 44; c.lineTo(920, y); c.lineTo(920, y + 22); c.lineTo(1000, y + 22); c.lineTo(1000, y + 44); } c.stroke();
+    c.fillStyle = '#eef2ff'; c.font = 'bold 27px Arial'; c.textBaseline = 'middle'; c.textAlign = 'right';
+    for (let i = 0; i < 15; i++) {
+      const px = (pinX(i) - ESP_CX + L / 2) * PX;
+      c.fillStyle = '#d2a94c'; c.beginPath(); c.arc(px, (W / 2 + FAR) * PX, 9, 0, 7); c.arc(px, (W / 2 + NEAR) * PX, 9, 0, 7); c.fill();
+      c.fillStyle = '#eef2ff';
+      c.save(); c.translate(px, 64); c.rotate(-Math.PI / 2); c.fillText(PINS_FAR[i], 0, 0); c.restore();
+      c.save(); c.translate(px, 456); c.rotate(Math.PI / 2); c.fillText(PINS_NEAR[i], 0, 0); c.restore();
+    }
+    c.textAlign = 'left'; c.font = 'bold 30px Arial'; c.fillStyle = '#9fb4e8'; c.fillText('ESP32 DevKit 30-pin', 60, 262);
+    c.font = '24px Arial'; c.fillText('◄ USB', 60, 300);
+  });
+  const dark = M(0x10204a);
+  const pcb = sh(new THREE.Mesh(new THREE.BoxGeometry(L, 1.6, W), [dark, dark, new THREE.MeshStandardMaterial({ map: top, roughness: 0.6 }), dark, dark, dark]));
+  pcb.position.y = 8.8; g.add(pcb);
+  const pinMat = METAL();
+  for (let i = 0; i < 15; i++) for (const z of [FAR, NEAR]) {
+    g.add(box(0.7, 8.8, 0.7, pinMat, pinX(i) - ESP_CX, 4.4, z));
+    g.add(cyl(0.95, 0.5, GOLD(), pinX(i) - ESP_CX, 9.8, z, 12));
+  }
+  const shield = canvasTex(360, 320, (c, w, h) => {
+    const gr = c.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#e6e9ee'); gr.addColorStop(1, '#a8afba'); c.fillStyle = gr; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#3a4150'; c.font = 'bold 34px Arial'; c.textAlign = 'center'; c.fillText('ESP-WROOM-32', w / 2, 140);
+    c.font = '22px Arial'; c.fillText('Espressif', w / 2, 180); c.strokeStyle = '#7b8494'; c.strokeRect(12, 12, w - 24, h - 24);
+  });
+  const sm = METAL();
+  const shield3 = sh(new THREE.Mesh(new THREE.BoxGeometry(18, 3, 16), [sm, sm, new THREE.MeshStandardMaterial({ map: shield, metalness: 0.5, roughness: 0.4 }), sm, sm, sm]));
+  shield3.position.set(10, 11.1, 0); g.add(shield3);
+  g.add(box(9, 2.8, 7.6, METAL(), -24.6, 11, 0));                                    // micro-USB socket
+  g.add(box(6.5, 0.9, 3.6, M(0x07090f), -19.5, 10.2, 0));                           // not-labelled chip
+  g.add(box(4.6, 1.2, 4.6, M(0x090b10), -12, 10.3, -7));                            // CP2102
+  g.add(box(3.2, 1.6, 3.2, M(0x15161a), -13, 10.5, 7.5)); g.add(cyl(0.9, 0.8, M(0xe8e8e8), -13, 11.5, 7.5));   // EN button
+  g.add(box(3.2, 1.6, 3.2, M(0x15161a), -7, 10.5, 7.5));  g.add(cyl(0.9, 0.8, M(0xe8e8e8), -7, 11.5, 7.5));    // BOOT button
+  g.userData.pwrLed = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.6, 1.0), new THREE.MeshStandardMaterial({ color: 0x551111, emissive: 0xff0000, emissiveIntensity: 0 }));
+  g.userData.pwrLed.position.set(-17, 10.0, -8.5); g.add(g.userData.pwrLed);
+  g.userData.pwrGlow = glowSprite(0xff2020, 6, g, V3(-17, 11, -8.5));
+  return g;
+}
+
+/* ---------- OLED ---------- */
+const OLED = { canvas: null, ctx: null, tex: null, key: '' };
+function buildOLED() {
+  const g = new THREE.Group(); const PX = 10, W = 27.3, H = 27.8;
+  const front = canvasTex(W * PX, H * PX, (c, w, h) => {
+    c.fillStyle = '#0d1a3a'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#05070c'; c.fillRect(4, 4, w - 8, 190);                                  // glass
+    c.fillStyle = '#e5e7eb'; c.font = 'bold 21px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    ['GND', 'VCC', 'SCL', 'SDA'].forEach((n, k) => { c.save(); c.translate(w / 2 + (k - 1.5) * 25.4, 272); c.rotate(-Math.PI / 2); c.textAlign = 'left'; c.fillText(n, 0, 0); c.restore(); });
+    c.fillStyle = '#c9a24a'; for (let k = 0; k < 4; k++) { c.beginPath(); c.arc(w / 2 + (k - 1.5) * 25.4, 272 + 0, 0.01, 0, 1); }
+  });
+  const pm = M(0x0d1a3a);
+  const pcb = sh(new THREE.Mesh(new THREE.BoxGeometry(W, H, 1.2), [pm, pm, pm, pm, new THREE.MeshStandardMaterial({ map: front, roughness: 0.5 }), pm]));
+  pcb.position.set(0, 2.5 + H / 2, 0); g.add(pcb);
+  g.add(box(10.4, 2.5, 2.5, M(0x111111), 0, 1.25, 0));
+  for (let k = 0; k < 4; k++) g.add(box(0.64, 8, 0.64, GOLD(), (k - 1.5) * 2.54, -1.5, 0));
+  OLED.canvas = document.createElement('canvas'); OLED.canvas.width = 256; OLED.canvas.height = 128; OLED.ctx = OLED.canvas.getContext('2d');
+  OLED.tex = new THREE.CanvasTexture(OLED.canvas); OLED.tex.encoding = THREE.sRGBEncoding;
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(21.7, 10.9), new THREE.MeshBasicMaterial({ map: OLED.tex }));
+  scr.position.set(0, 2.5 + H - 3.2 - 5.45 - 0.2, 0.65); g.add(scr);
+  g.userData.screen = scr;
+  return g;
+}
+function drawOled(state) {                      // state: null (off) or key of DEMO_STATES
+  const key = state || 'OFF'; if (OLED.key === key) return; OLED.key = key;
+  const c = OLED.ctx; c.fillStyle = '#000'; c.fillRect(0, 0, 256, 128);
+  if (state) {
+    const d = DEMO_STATES[state] || { verdict:'...', p:0, s:0, status:'Starting' }; c.fillStyle = '#e8f6ff'; c.textBaseline = 'top';
+    const txt = (s, x, y, size) => {
+      const cw = 6 * size * 2; c.save(); c.font = (size === 2 ? '40px' : '20px') + ' "DejaVu Sans Mono", Consolas, Menlo, monospace';
+      const w = c.measureText(s).width; c.translate(x * 2, y * 2); c.scale(cw * s.length / w, 1); c.fillText(s, 0, 0); c.restore();
+    };
+    txt('OVARIAN RISK DEMO', 0, 0, 1);
+    if (state === 'BOOT') { txt('Starting...', 0, 24, 1); txt('Not a diagnosis', 0, 56, 1); } else {
+    txt(d.verdict, 0, 12, 2);
+    txt('p=' + d.p.toFixed(3) + ' s=' + d.s.toFixed(3), 0, 32, 1); txt(d.status, 0, 44, 1); txt('Not a diagnosis', 0, 56, 1); }
+  }
+  OLED.tex.needsUpdate = true;
+}
+
+/* ---------- small parts ---------- */
+function buildResistor() {
+  const g = new THREE.Group(); const lm = METAL();
+  for (const s of [-1, 1]) { g.add(cyl(0.3, 6.4, lm, s * 3.81, 0.2, 0, 8)); g.add(box(0.7, 0.6, 0.6, lm, s * 3.5, 3.4, 0)); }
+  const body = sh(new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 6.3, 16), M(0xd9bb8c))); body.rotation.z = Math.PI / 2; body.position.y = 3.4; g.add(body);
+  [[-2.0, 0xc0392b], [-0.9, 0xc0392b], [0.3, 0x6b3e1f], [2.3, 0xd4af37]].forEach(([x, c]) => { const b = sh(new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.55, 16), M(c))); b.rotation.z = Math.PI / 2; b.position.set(x, 3.4, 0); g.add(b); });
+  return g;
+}
+function buildLED(color, hex) {
+  const g = new THREE.Group();
+  const m = new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.82, roughness: 0.25, emissive: color, emissiveIntensity: 0 });
+  g.add(cyl(2.9, 0.9, new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.9, emissive: color, emissiveIntensity: 0 }), 0, 4.45, 0, 24));
+  const body = sh(new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 4.6, 24), m)); body.position.y = 7.2; g.add(body);
+  const dome = sh(new THREE.Mesh(new THREE.SphereGeometry(2.5, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), m)); dome.position.y = 9.5; g.add(dome);
+  g.add(cyl(0.3, 7.3, METAL(), -1.27, 0.35, 0, 8)); g.add(cyl(0.3, 5.5, METAL(), 1.27, 1.25, 0, 8));    // anode (long), cathode (short)
+  g.add(cyl(0.3, 0.1, METAL(), 0, 0, 0, 3));
+  g.userData.mat = m; g.userData.flange = g.children[0].material;
+  g.userData.glow = glowSprite(color, 22, g, V3(0, 8.5, 0));
+  g.userData.hex = hex;
+  return g;
+}
+function buildBuzzer() {
+  const g = new THREE.Group();
+  const top = canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#16181d'; c.fillRect(0, 0, w, h); c.fillStyle = '#0a0b0e'; c.beginPath(); c.arc(64, 64, 8, 0, 7); c.fill();
+    c.fillStyle = '#f5f5f5'; c.font = 'bold 30px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('+', 24, 64); });
+  const side = M(0x15171c);
+  const b = sh(new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 9.5, 32), [side, new THREE.MeshStandardMaterial({ map: top, roughness: 0.6 }), side])); b.position.y = 5.7; g.add(b);
+  for (const s of [-1, 1]) g.add(cyl(0.35, 5, METAL(), s * 3.81, -0.5, 0, 8));
+  return g;
+}
+function buildButton() {
+  const g = new THREE.Group();
+  g.add(box(6, 3.2, 6, M(0x15161a), 0, 1.8, 0)); g.add(box(5.4, 0.5, 5.4, METAL(), 0, 3.7, 0));
+  g.add(cyl(1.75, 1.8, M(0xdc2626), 0, 4.8, 0, 20));
+  for (const x of [-2.54, 2.54]) for (const z of [-3.81, 3.81]) { g.add(cyl(0.3, 5, METAL(), x, -0.5, z, 8)); g.add(box(0.6, 0.6, Math.abs(z) - 2.6, METAL(), x, 2.3, z * 0.78)); }
+  return g;
+}
+function buildKeypad() {
+  const g = new THREE.Group(); const PX = 10, W = 69, D = 77;
+  const top = canvasTex(W * PX, D * PX, (c, w, h) => {
+    c.fillStyle = '#2a2d35'; c.fillRect(0, 0, w, h);
+    const keys = ['1','2','3','A','4','5','6','B','7','8','9','C','*','0','#','D'];
+    for (let r = 0; r < 4; r++) for (let q = 0; q < 4; q++) {
+      const x = 42 + q * 155, y = 40 + r * 175, kw = 135, kh = 150;
+      c.fillStyle = '#434853'; c.beginPath(); c.roundRect ? c.roundRect(x, y, kw, kh, 14) : c.rect(x, y, kw, kh); c.fill();
+      c.fillStyle = '#5a606e'; c.fillRect(x + 6, y + 6, kw - 12, 10);
+      c.fillStyle = '#f1f5f9'; c.font = 'bold 66px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(keys[r * 4 + q], x + kw / 2, y + kh / 2 + 4);
+    }
+  });
+  const side = M(0x20232a);
+  const p = sh(new THREE.Mesh(new THREE.BoxGeometry(W, 2, D), [side, side, new THREE.MeshStandardMaterial({ map: top, roughness: 0.6 }), side, side, side]));
+  p.position.y = 1; g.add(p);
+  return g;
+}
+function buildPlug() {
+  const g = new THREE.Group();
+  g.add(box(20.6, 2.5, 2.6, M(0x111111), 0, 1.25, 0));
+  for (let k = 0; k < 8; k++) g.add(box(0.64, 8, 0.64, GOLD(), (k - 3.5) * 2.54, -1.5, 0));
+  return g;
+}
+function buildPower() {
+  const g = new THREE.Group();
+  const adapter = box(26, 30, 22, M(0xf1f5f9, { roughness: 0.4 }), 0, 15, 0); g.add(adapter);
+  g.add(box(1, 9, 13, M(0x20242c), 13.1, 13, 0));
+  g.add(box(14, 3, 1, METAL(), -17, 8, 5)); g.add(box(14, 3, 1, METAL(), -17, 8, -5));        // mains pins (back side)
+  g.add(box(2, 8, 14, M(0x20242c), 0, 15, 0)).visible = false;
+  const lbl = canvasTex(256, 128, (c, w, h) => { c.fillStyle = '#f1f5f9'; c.fillRect(0, 0, w, h); c.fillStyle = '#1f2937'; c.font = 'bold 40px Arial'; c.textAlign = 'center'; c.fillText('5 V  1 A', w / 2, 60); c.font = '26px Arial'; c.fillText('USB adapter', w / 2, 100); });
+  const l = new THREE.Mesh(new THREE.PlaneGeometry(20, 10), new THREE.MeshBasicMaterial({ map: lbl })); l.position.set(0, 21, 11.1); g.add(l);
+  return g;
+}
+
+/* ---------- parts registry ---------- */
+const PARTS = {};
+function addPart(id, group, tray, fin, opt = {}) {
+  group.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
+  scene.add(group);
+  PARTS[id] = Object.assign({ id, g: group, tray, fin, rotTray: 0, rotFin: 0, lift: 0, t0: 1e9, dur: 1, hidden: false }, opt);
+  group.position.set(tray[0], TABLE_Y + (opt.lift || 0), tray[1]);
+}
+addPart('esp',   buildESP(),   [-100, 85], [ESP_CX, 0], { lift: 0 });
+addPart('oled',  buildOLED(),  [-45, 90],  [59.69, 3.81], { lift: 2.5 });
+addPart('res_r', buildResistor(), [8, 78],  [-16.51, -8.89], { lift: 3 });
+addPart('res_g', buildResistor(), [22, 78], [1.27, -8.89],   { lift: 3 });
+addPart('led_r', buildLED(0xff2a2a, '#ff3b3b'), [-17, 90], [-11.43, -3.81], { lift: 3.3 });
+addPart('led_g', buildLED(0x22dd55, '#2cff6a'), [-4, 90],  [6.35, -3.81],   { lift: 3.3 });
+addPart('button', buildButton(), [40, 88],  [17.78, 0], { lift: 0.5 });
+addPart('buzzer', buildBuzzer(), [62, 88],  [34.29, -3.81], { lift: 0.5 });
+addPart('keypad', buildKeypad(), [112, 98], [36.83, 104], { lift: 0, fixedY: TABLE_Y });
+addPart('plug',   buildPlug(),  [112, 40],  [36.83, 13.97], { lift: 3 });
+addPart('power',  buildPower(), [-148, -8], [-148, -8], { lift: 0, appear: true });
+PARTS.power.g.scale.setScalar(0.001);
+PARTS.led_r.g.userData.rgbOn = 0; PARTS.led_g.g.userData.rgbOn = 0;
+
+/* ---------- ribbon (keypad cable) ---------- */
+const ribbon = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: 0x8b8f98, side: THREE.DoubleSide, roughness: 0.6 }));
+ribbon.castShadow = true; scene.add(ribbon);
+function updateRibbon() {
+  const k = PARTS.keypad.g.position, p = PARTS.plug.g.position;
+  const A = V3(k.x, k.y + 2.2, k.z - 38.5), B = V3(p.x, p.y + 1.6, p.z + 1.6);
+  const slack = clamp01((B.z - 30) / 1) ? 0 : 0;                                // (unused)
+  const wob = clamp01(Math.abs(PARTS.plug.g.position.x - PARTS.plug.fin[0]) / 80) * 14;
+  const pts = [A, V3(A.x, A.y, A.z - 5), V3(lerp(A.x, B.x, 0.5) + wob, Math.max(A.y, B.y) + 3 + wob * 0.4, lerp(A.z - 5, B.z + 8, 0.5)), V3(B.x, B.y + 0.3, B.z + 9), B];
+  const cur = new THREE.CatmullRomCurve3(pts, false, 'centripetal'); const N = 40, w = 10;
+  const pos = [], idx = [];
+  for (let i = 0; i <= N; i++) { const q = cur.getPoint(i / N); pos.push(q.x - w, q.y, q.z, q.x + w, q.y, q.z); if (i < N) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
+  const gg = ribbon.geometry; gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setIndex(idx); gg.computeVertexNormals(); gg.attributes.position.needsUpdate = true;
+}
+
+/* ---------- wires ---------- */
+const TUBE_SEG = 72, RAD_SEG = 8;
+function wirePath(a, b, lane, h, extra) {
+  const pts = [a.clone(), V3(a.x, a.y + 4, a.z)]; const n = 6;
+  const hasLane = lane !== undefined;
+  for (let k = 1; k <= n; k++) {
+    const u = k / (n + 1), s = Math.sin(Math.PI * u);
+    const y = 4 + (h - 4) * Math.pow(s, 0.75);
+    let z = lerp(a.z, b.z, u); if (hasLane) { const wgt = Math.pow(s, 0.6); z = z * (1 - wgt) + lane * wgt; }
+    pts.push(V3(lerp(a.x, b.x, u), y, z));
+  }
+  pts.push(V3(b.x, b.y + 4, b.z), b.clone());
+  return new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+}
+const WIRE_OBJ = {};
+function makeWire(w, curve, radius, color) {
+  const geo = new THREE.TubeGeometry(curve, TUBE_SEG, radius, RAD_SEG, false);
+  const mesh = sh(new THREE.Mesh(geo, M(color, { roughness: 0.45 })));
+  const g = new THREE.Group(); g.add(mesh);
+  const tipM = METAL(); const t1 = cyl(0.38, 6, tipM, w.from.x, 0.5, w.from.z, 8), t2 = cyl(0.38, 6, tipM, w.to.x, 0.5, w.to.z, 8);
+  if (w.tipsUp) { t1.position.y = t2.position.y = 0.5; }
+  g.add(t1); g.add(t2); scene.add(g);
+  const mk = (p) => glowSprite(new THREE.Color(w.color).lerp(new THREE.Color(0xffffff), 0.3), 5, scene, V3(p.x, 3, p.z));
+  WIRE_OBJ[w.id] = { w, mesh, t1, t2, curve, k1: mk(w.from), k2: mk(w.to), group: g, f: 0 };
+  mesh.geometry.setDrawRange(0, 0); t1.visible = t2.visible = false;
+}
+WIRES.forEach(w => makeWire(w, wirePath(w.from, w.to, w.lane, w.h), 0.62, new THREE.Color(w.color)));
+// USB cable (adapter -> ESP32), thicker
+const USB_W = { id: 'usb', step: 9, color: '#e5e7eb', from: V3(-134, -1, -8), to: V3(-80, 10.9, 0) };
+makeWire(USB_W, new THREE.CatmullRomCurve3([V3(-134, -1, -8), V3(-125, -6.8, -8), V3(-110, -6.8, -4), V3(-96, -2, 0), V3(-88, 8, 0), V3(-83, 10.9, 0), V3(-79.5, 10.9, 0)], false, 'centripetal'), 1.7, new THREE.Color(0x15171c));
+WIRE_OBJ.usb.t1.visible = WIRE_OBJ.usb.t2.visible = false; WIRE_OBJ.usb.t1.scale.set(0.01, 0.01, 0.01); WIRE_OBJ.usb.t2.scale.set(0.01, 0.01, 0.01);
+const usbPlug = box(10, 5.6, 7, M(0x15171c), -82, 10.9, 0); usbPlug.add(box(5, 3.4, 5, METAL(), 7.2, 0, 0)); usbPlug.visible = false; scene.add(usbPlug);
+const usbA = box(9, 5, 14, M(0x15171c), -135, -1, -8); usbA.visible = false; scene.add(usbA);
+
+/* ---------- buzzer sound rings ---------- */
+const rings = [0, 1, 2].map(() => { const m = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 40), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.set(34.29, 11.5, -3.81); scene.add(m); return m; });
+
+/* ---------- timeline compile ---------- */
+const CAM_T = 1.7;
+let TOTAL = 0;
+STEPS.forEach(s => {
+  s.t0 = TOTAL; let t = s.t0 + CAM_T, prevStart = t;
+  s.acts.forEach(a => {
+    if (a.par) a.t0 = prevStart; else { a.t0 = t; prevStart = t; }
+    a.end = a.t0 + a.dur;
+    t = a.par ? Math.max(t, a.end) : a.end + 0.25;
+  });
+  s.tAct = t; s.t1 = t + s.hold + (s.demo ? 3 * 4.6 + 0.5 : 0); TOTAL = s.t1;
+});
+STEPS.forEach(s => s.acts.forEach(a => {
+  if (a.part) { const P = PARTS[a.part]; P.t0 = a.t0; P.dur = a.dur; }
+  if (a.wire) { WIRE_OBJ[a.wire].t0 = a.t0; WIRE_OBJ[a.wire].dur = a.dur; }
+  if (a.power) { STEPS.powerT = a.end; }
+}));
+const DEMO_T0 = STEPS[9].tAct;
+const DEMO_ORDER = ['LOW', 'HIGH', 'DEFER'];
+
+/* ---------- camera ---------- */
+const view = { yaw: 0, pitch: 0, zoom: 1 };
+const camV = s => { const tg = V3(...s.cam.tgt), f = s.id === 0 ? 1 : 1.3; return { pos: tg.clone().add(V3(...s.cam.pos).sub(tg).multiplyScalar(f)), tgt: tg }; };
+function stepAt(t) { let k = 0; for (let i = 0; i < STEPS.length; i++) if (t >= STEPS[i].t0 - 1e-6) k = i; return k; }
+function placeCamera(t) {
+  const k = stepAt(t), cur = camV(STEPS[k]); let pos = cur.pos, tgt = cur.tgt;
+  if (k > 0) { const prev = camV(STEPS[k - 1]); const u = ease((t - STEPS[k].t0) / CAM_T); pos = prev.pos.clone().lerp(cur.pos, u); tgt = prev.tgt.clone().lerp(cur.tgt, u); }
+  const off = pos.clone().sub(tgt);
+  off.applyAxisAngle(V3(0, 1, 0), view.yaw);
+  const right = V3(1, 0, 0).applyAxisAngle(V3(0, 1, 0), view.yaw); off.applyAxisAngle(right, -view.pitch);
+  off.multiplyScalar(view.zoom);
+  camera.position.copy(tgt).add(off); camera.lookAt(tgt);
+}
+
+/* ---------- state per time ---------- */
+let manual = null;                 // {state, t0}
+function demoInfo(t) {
+  if (manual) return { state: manual.state, local: (performance.now() - manual.t0) / 1000, on: true };
+  const tl = t - DEMO_T0; if (t < STEPS.powerT) return { state: null, on: false };
+  if (tl < 0) return { state: null, on: true, boot: true };
+  const i = Math.min(2, Math.floor(tl / 4.6)); return { state: DEMO_ORDER[i], local: tl - i * 4.6, on: true };
+}
+function beepOn(state, local) {
+  const [n, d] = DEMO_STATES[state].beeps, gap = 0.28, per = d + gap; const i = Math.floor(local / per); if (i >= n || local < 0.3) return { on: false, u: 0 };
+  const lo = local - 0.3; const j = Math.floor(lo / per); if (j >= n) return { on: false, u: 0 };
+  const w = lo - j * per; return w < d ? { on: true, u: w / d } : { on: false, u: 0 };
+}
+const _col = new THREE.Color();
+function render(t) {
+  // parts
+  for (const id in PARTS) {
+    const P = PARTS[id], u = ease((t - P.t0) / P.dur), g = P.g;
+    if (P.appear) { g.scale.setScalar(Math.max(0.001, u)); g.position.set(P.fin[0], TABLE_Y, P.fin[1]); continue; }
+    const y0 = P.fixedY !== undefined ? P.fixedY : TABLE_Y + P.lift, y1 = P.fixedY !== undefined ? P.fixedY : P.lift;
+    g.position.set(lerp(P.tray[0], P.fin[0], u), lerp(y0, y1, u) + Math.sin(Math.PI * u) * (P.fixedY !== undefined ? 6 : 26), lerp(P.tray[1], P.fin[1], u));
+  }
+  updateRibbon();
+  // wires
+  for (const id in WIRE_OBJ) {
+    const o = WIRE_OBJ[id], f = clamp01((t - (o.t0 === undefined ? 1e9 : o.t0)) / (o.dur || 1)); o.f = f;
+    const n = Math.floor(f * TUBE_SEG); o.mesh.geometry.setDrawRange(0, f >= 1 ? Infinity : n * RAD_SEG * 6);
+    { const ks = stepAt(t), focus = (ks === 9 || ks <= 2 || o.w.step === ks) ? 1 : 0.18; const mm = o.mesh.material; mm.transparent = true; mm.opacity = focus; mm.depthWrite = focus === 1; }
+    o.mesh.visible = f > 0; if (id !== 'usb') { o.t1.visible = f > 0.02; o.t2.visible = f >= 1; }
+    const k = stepAt(t), active = STEPS[k] && STEPS[k].acts.some(a => a.wire === id) && f > 0;
+    for (const [s, vis] of [[o.k1, active && f > 0], [o.k2, active && f >= 1]]) { const pulse = 0.55 + 0.35 * Math.sin(t * 5); s.material.opacity = vis ? pulse : 0; if (id === 'usb') s.material.opacity = 0; }
+  }
+  usbPlug.visible = WIRE_OBJ.usb.f >= 1; usbA.visible = WIRE_OBJ.usb.f > 0.02;
+  // device state
+  const info = demoInfo(t), st = info.state;
+  const esp = PARTS.esp.g.userData; const pwr = info.on ? 1 : 0;
+  esp.pwrLed.material.emissiveIntensity = pwr * 2; esp.pwrGlow.material.opacity = pwr * 0.8;
+  drawOled(info.on ? (st || 'BOOT') : null);
+  const rgb = st ? DEMO_STATES[st].rgb : [0, 0, 0];
+  for (const [id, v] of [['led_r', rgb[0]], ['led_g', rgb[1]]]) {
+    const u = PARTS[id].g.userData, a = v / 255;
+    u.mat.emissiveIntensity = a * 2.2; u.flange.emissiveIntensity = a * 2.2; u.glow.material.opacity = a * 0.95;
+    if (id === 'led_g') u.glow.material.color.set(a > 0.7 ? 0x22dd55 : 0xffaa22); else u.glow.material.color.set(0xff3030);
+  }
+  const b = st ? beepOn(st, info.local) : { on: false, u: 0 };
+  rings.forEach((r, i) => { const uu = clamp01(b.u + i * -0.0); const s = 3 + (b.u * 10) * (1 + i * 0.5); r.scale.setScalar(s); r.material.opacity = b.on ? (1 - b.u) * 0.7 * (1 - i * 0.25) : 0; });
+  placeCamera(t);
+  renderer.render(scene, camera);
+  return { info, beep: b.on };
+}
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
+  renderer.setSize(w, h, false); camera.aspect = w / h;
+  camera.fov = w / h < 1.2 ? 52 : 36; camera.updateProjectionMatrix();
+}
+
+/* ===== UI: panel, labels, controls, playback loop ===== */
+'use strict';
+const $ = id => document.getElementById(id);
+const bi = a => '<span class="en">' + a[0] + '</span><span class="ta">' + a[1] + '</span>';
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+let t = 0, playing = !CAPTURE, speed = 1, pauseEach = !CAPTURE, curStep = -1, doneShown = false;
+const labelsEl = $('labels'), svgEl = $('lines');
+
+/* header chips */
+STEPS.forEach((s, k) => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = k; b.title = s.title[0]; b.addEventListener('click', () => goStep(k)); $('chips').appendChild(b); });
+
+/* full wiring table (modal) */
+function buildFullTable() {
+  const rows = [];
+  const grp = [[2, 'Power rails', 'மின் ரெயில்'], [3, 'OLED screen', 'OLED திரை'], [4, 'Red LED (HIGH)', 'சிவப்பு LED (HIGH)'], [5, 'Green LED (LOW)', 'பச்சை LED (LOW)'], [6, 'Buzzer', 'பஸ்ஸர்'], [7, 'Push button', 'புஷ் பட்டன்'], [8, '4×4 keypad', '4×4 கீபேட்']];
+  grp.forEach(([st, en, ta]) => {
+    rows.push('<tr class="grp"><td colspan="4">' + bi([en, ta]) + '</td></tr>');
+    WIRES.filter(w => w.step === st).forEach(w => rows.push('<tr><td><i style="background:' + w.color + '"></i></td><td>' + esc(w.a) + '</td><td>' + esc(w.b) + '</td><td>' + bi(w.cname) + '</td></tr>'));
+    if (st === 4 || st === 5) rows.push('<tr class="note"><td></td><td colspan="3">' + bi(['220 Ω resistor between the wire and the LED long leg (+). LED short leg (−) goes to the GND wire.', '220 Ω ரெசிஸ்டர் வயருக்கும் LED நீண்ட காலுக்கும் (+) இடையில். LED குறுகிய கால் (−) GND வயருக்கு.']) + '</td></tr>');
+  });
+  rows.push('<tr class="grp"><td colspan="4">' + bi(['Power', 'மின்சாரம்']) + '</td></tr><tr><td><i style="background:#15171c"></i></td><td>5 V 1 A adapter → USB cable</td><td>ESP32 USB socket only</td><td>' + bi(['Black', 'கருப்பு']) + '</td></tr>');
+  $('fullTable').innerHTML = '<table><thead><tr><th></th><th>' + bi(['From', 'இருந்து']) + '</th><th>' + bi(['To', 'வரை']) + '</th><th>' + bi(['Wire colour', 'வயர் நிறம்']) + '</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>';
+}
+buildFullTable();
+$('openTable').addEventListener('click', () => $('modal').classList.add('open'));
+$('closeTable').addEventListener('click', () => $('modal').classList.remove('open'));
+$('modal').addEventListener('click', e => { if (e.target === $('modal')) $('modal').classList.remove('open'); });
+
+/* step panel */
+function showStep(k) {
+  curStep = k; const s = STEPS[k];
+  $('stepNo').innerHTML = bi(['Step ' + k + ' of ' + (STEPS.length - 1), 'படி ' + k + ' / ' + (STEPS.length - 1)]);
+  $('stepTitle').innerHTML = bi(s.title); $('stepText').innerHTML = bi(s.text);
+  $('tips').innerHTML = s.tips.map(x => '<li>' + bi(x) + '</li>').join('');
+  const ws = WIRES.filter(w => w.step === k);
+  $('wireBox').style.display = ws.length ? '' : 'none';
+  $('wireRows').innerHTML = ws.map(w => '<tr id="r_' + w.id + '"><td><i style="background:' + w.color + '"></i></td><td>' + esc(w.a) + '<b> → </b>' + esc(w.b) + '</td><td>' + bi(w.cname) + '</td></tr>').join('');
+  document.querySelectorAll('.chip').forEach((c, i) => c.classList.toggle('on', i === k));
+  $('demoBox').style.display = s.demo ? '' : 'none';
+  // overlay labels
+  labelsEl.innerHTML = ''; svgEl.innerHTML = ''; labelObjs.length = 0;
+  (s.call || []).forEach(c => addLabel('call', bi(c.t), V3(...c.p), c.dx || 0, c.dy === undefined ? -38 : c.dy));
+  ws.filter(w => w.tag).forEach(w => addLabel('tag', esc(w.tag), w.from.clone().setY(10.5), 0, -22, w));
+}
+const labelObjs = [];
+function addLabel(kind, html, pos, dx, dy, wire) {
+  const el = document.createElement('div'); el.className = 'lbl ' + kind; el.innerHTML = html;
+  if (wire) { el.style.borderColor = wire.color === '#111827' ? '#94a3b8' : wire.color; }
+  labelsEl.appendChild(el);
+  let ln = null; if (kind === 'call') { ln = document.createElementNS('http://www.w3.org/2000/svg', 'line'); svgEl.appendChild(ln); }
+  labelObjs.push({ el, ln, pos, dx, dy, wire, kind });
+}
+const _v = new THREE.Vector3();
+function updateLabels(tt) {
+  const w = stage.clientWidth, h = stage.clientHeight, s = STEPS[curStep];
+  labelObjs.forEach(o => {
+    _v.copy(o.pos).project(camera);
+    const x = (_v.x * 0.5 + 0.5) * w, y = (-_v.y * 0.5 + 0.5) * h;
+    let a = o.kind === 'call' ? clamp01((tt - s.t0 - 0.9) / 0.6) : (o.wire ? WIRE_OBJ[o.wire.id].f > 0 ? 1 : 0 : 1);
+    if (o.kind === 'call' && s.id === 9) a = clamp01((tt - s.t0 - 0.4) / 0.6) * (1 - clamp01((tt - s.tAct) / 0.6));
+    if (_v.z > 1) a = 0;
+    o.el.style.opacity = a; o.el.style.transform = 'translate(' + (x + o.dx) + 'px,' + (y + o.dy) + 'px) translate(-50%,-50%)';
+    if (o.ln) { o.ln.setAttribute('x1', x); o.ln.setAttribute('y1', y); o.ln.setAttribute('x2', x + o.dx); o.ln.setAttribute('y2', y + o.dy + 10); o.ln.style.opacity = a; }
+  });
+}
+
+/* wire rows state + demo box */
+function updatePanel(tt, r) {
+  const s = STEPS[curStep];
+  WIRES.filter(w => w.step === curStep).forEach(w => { const row = $('r_' + w.id); if (!row) return; const f = WIRE_OBJ[w.id].f; row.className = f >= 1 ? 'done' : f > 0 ? 'now' : ''; });
+  if (s.demo) {
+    const info = r.info, d = info.state && DEMO_STATES[info.state];
+    $('demoOut').innerHTML = d ? '<b>' + d.verdict + '</b> · ' + d.status + '<br>' + {
+      LOW: bi(['Green LED on · 1 short beep', 'பச்சை LED எரியும் · 1 குறுகிய பீப்']), HIGH: bi(['Red LED on · 3 long beeps', 'சிவப்பு LED எரியும் · 3 நீண்ட பீப்']), DEFER: bi(['Red + green LED (amber) · 2 short beeps', 'சிவப்பு + பச்சை LED (அம்பர்) · 2 குறுகிய பீப்'])
+    }[info.state] : bi(['Waiting for power…', 'மின்சாரத்துக்காக காத்திருக்கிறது…']);
+    document.querySelectorAll('.dbtn').forEach(b => b.classList.toggle('on', (manual && manual.state === b.dataset.s) || (!manual && b.dataset.s === 'AUTO')));
+  }
+}
+
+function update(tt) {
+  const k = stepAt(tt); if (k !== curStep) showStep(k);
+  const r = render(tt); updateLabels(tt); updatePanel(tt, r);
+  $('seek').value = tt; const kk = STEPS[curStep];
+  $('prog').style.width = (tt / TOTAL * 100) + '%';
+  const atEnd = !playing && !CAPTURE && tt >= kk.t1 - 0.01 && curStep < STEPS.length - 1;
+  $('nextHint').classList.toggle('show', atEnd);
+  $('playBtn').textContent = playing ? '⏸' : '▶';
+}
+$('seek').max = TOTAL; $('seek').step = 0.01;
+
+/* controls */
+function goStep(k) { k = Math.max(0, Math.min(STEPS.length - 1, k)); t = STEPS[k].t0 + 0.001; manual = null; view.yaw = view.pitch = 0; view.zoom = 1; playing = true; }
+$('prevBtn').addEventListener('click', () => goStep(curStep - (t - STEPS[curStep].t0 > 2.5 ? 0 : 1)));
+$('nextBtn').addEventListener('click', () => goStep(curStep + 1));
+$('nextHint').addEventListener('click', () => goStep(curStep + 1));
+$('replayBtn').addEventListener('click', () => goStep(curStep));
+$('playBtn').addEventListener('click', () => { if (t >= TOTAL - 0.02) { t = 0; } playing = !playing; });
+$('speed').addEventListener('change', e => speed = +e.target.value);
+$('pauseEach').addEventListener('change', e => pauseEach = e.target.checked);
+$('seek').addEventListener('input', e => { t = +e.target.value; playing = false; manual = null; });
+$('resetView').addEventListener('click', () => { view.yaw = view.pitch = 0; view.zoom = 1; });
+$('lang').addEventListener('change', e => { document.body.dataset.lang = e.target.value; });
+document.querySelectorAll('.dbtn').forEach(b => b.addEventListener('click', () => { manual = b.dataset.s === 'AUTO' ? null : { state: b.dataset.s, t0: performance.now() }; if (!manual) { t = DEMO_T0 + 0.01; playing = true; } }));
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' && e.target.type === 'range') return;
+  if (e.key === ' ') { e.preventDefault(); $('playBtn').click(); } else if (e.key === 'ArrowRight') $('nextBtn').click(); else if (e.key === 'ArrowLeft') $('prevBtn').click();
+});
+/* orbit by dragging, wheel to zoom */
+let drag = null;
+canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointermove', e => { if (!drag) return; view.yaw -= (e.clientX - drag.x) * 0.006; view.pitch = Math.max(-0.9, Math.min(0.7, view.pitch + (e.clientY - drag.y) * 0.005)); drag = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener('pointerup', () => drag = null);
+canvas.addEventListener('wheel', e => { e.preventDefault(); view.zoom = Math.max(0.35, Math.min(2.2, view.zoom * (1 + e.deltaY * 0.001))); }, { passive: false });
+
+/* loop */
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (playing) {
+    const s = STEPS[stepAt(t)], nt = t + dt * speed;
+    if (nt >= TOTAL) { t = TOTAL - 0.001; playing = false; }
+    else if (pauseEach && nt >= s.t1) { t = s.t1 - 0.001; playing = false; }
+    else t = nt;
+  }
+  update(t); requestAnimationFrame(frame);
+}
+new ResizeObserver(resize).observe(stage); resize();
+if (CAPTURE) {
+  document.body.classList.add('capture');
+  window.__total = TOTAL; window.__steps = STEPS.map(s => [s.t0, s.t1]);
+  window.__setT = x => { t = x; update(x); return true; };
+  resize(); update(0);
+} else requestAnimationFrame(frame);
+
+</script>
+</body>
+</html>

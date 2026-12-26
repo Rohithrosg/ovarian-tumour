@@ -36,7 +36,8 @@ for _m in (src.device, src.patients):
 
 from src import config as C
 from src.data import load_split
-from src.device import OLED_H, OLED_W, VERDICT, DeviceError, VirtualDevice
+from src.device import (OLED_H, OLED_W, VERDICT, DeviceError, SerialDevice, VirtualDevice,
+                        list_serial_ports)
 from src.patients import MAX_FILES, PatientError, PatientStore, template_csv
 from src.predict import features, predict
 from src.uncertainty import DEFER, HIGH, LOW
@@ -199,6 +200,32 @@ def get_device():
     return st.session_state["device"]
 
 
+def choose_device():
+    """Virtual device (default) or the real ESP32 on a COM port. Returns (device, can_connect)."""
+    dev = get_device()
+    mode = st.radio("Device", ["Virtual device", "Real ESP32 (USB)"], horizontal=True,
+                    key="dev_mode", label_visibility="collapsed")
+    if mode == "Virtual device":
+        if not isinstance(dev, VirtualDevice):
+            dev.disconnect()
+            dev = st.session_state["device"] = VirtualDevice()
+            st.session_state["last_sent"] = None
+        return dev, True
+    ports = list_serial_ports()
+    if not ports:
+        st.warning("No COM port found. Plug in the ESP32 with a data USB cable and install the "
+                   "USB driver (see hardware/README.md). This works only when the app runs on "
+                   "the same PC as the ESP32, not on the online demo.")
+        return dev, False
+    labels = {p: f"{p}  {d}".strip() for p, d in ports}
+    port = st.selectbox("COM port", list(labels), format_func=labels.get, key="dev_port")
+    if not isinstance(dev, SerialDevice) or dev.port != port:
+        dev.disconnect()
+        dev = st.session_state["device"] = SerialDevice(port)
+        st.session_state["last_sent"] = None
+    return dev, True
+
+
 def oled_svg(state, scale=3):
     """Draw the 128x64 OLED from the device state (blank if none)."""
     w, h = OLED_W * scale, OLED_H * scale
@@ -252,7 +279,7 @@ def board_html(state):
   <div class='pcb-row'>
     <div>{oled_svg(state, scale=2)}<div class='pcb-lbl'>SSD1306 OLED 128×64 · I2C 0x3C</div></div>
     <div class='pcb-side'>
-      <div class='pcb-item'>{led_svg(state)}<div class='pcb-lbl'>RGB LED · GPIO 25/26/27</div></div>
+      <div class='pcb-item'>{led_svg(state)}<div class='pcb-lbl'>Red + green LED · GPIO 25/26</div></div>
       <div class='pcb-item'><div class='buzz {'on' if buzz else ''}'>{'♪ ' + buzz['pattern'] if buzz else '♪ silent'}</div>
         <div class='pcb-lbl'>Buzzer · GPIO 14</div></div>
       <div class='pcb-item'><div class='verdict-chip' style='background:{vcol}'>{verdict}</div>
@@ -358,13 +385,17 @@ def buzzer_wav(state) -> bytes:
 
 
 def device_panel(result, wide=False):
-    dev = get_device()
     cl, cr = st.columns([1, 1.45], gap='large') if wide else (st.container(),) * 2
     with cl:
-        st.subheader("Virtual device")
+        st.subheader("Device")
+        dev, can_connect = choose_device()
         c1, c2, c3 = st.columns([1, 1, 1.6], vertical_alignment="center")
-        if c1.button("Connect", disabled=dev.connected, width="stretch", key="dev_connect"):
-            dev.connect()
+        if c1.button("Connect", disabled=dev.connected or not can_connect, width="stretch",
+                     key="dev_connect"):
+            try:
+                dev.connect()
+            except DeviceError as e:
+                st.error(f"Could not connect: {e}")
             st.session_state["last_sent"] = None
         if c2.button("Disconnect", disabled=not dev.connected, width="stretch",
                      key="dev_disconnect"):
@@ -421,7 +452,7 @@ def device_panel(result, wide=False):
                              "level": state.buzzer["pattern"], "avg V": 0.0})
             else:
                 rows = [{"GPIO": pin, "part": c, "duty": 0, "level": "LOW", "avg V": 0.0}
-                        for pin, c in ((25, "LED R"), (26, "LED G"), (27, "LED B"), (14, "Buzzer"))]
+                        for pin, c in ((25, "LED R"), (26, "LED G"), (14, "Buzzer"))]
             st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=178)
     with cl:
         lines = [f"{e.time} {e.direction}  {e.text}" for e in dev.log[-20:]]

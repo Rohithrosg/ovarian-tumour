@@ -146,3 +146,20 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
 - Lock-out after 5 wrong tries (5 min, doubling each time), 30 min idle timeout, 8 h session limit, sign-out button, in-memory sign-in log.
 - More accounts: set `OVARIAN_USERS` (env) or Streamlit secret `auth_users` to JSON from `python -m src.auth <email>`. This replaces the built-in account.
 - Limits: it is a demo-grade login (in-memory lock-out resets on app restart; no password reset or 2FA). The older optional `APP_PASSWORD` patient-records lock is unchanged.
+
+## Phase 10 hardware (2026-12-26, not in the paper)
+- **Parts differ from the first plan.** Mani's parts are a 30-pin ESP32, 0.96" I2C OLED, a red and
+  a green LED, an active buzzer, a push button and a 4x4 keypad. There is no RGB LED and no
+  10-segment LED bar, so: red LED on GPIO 25 = r, green LED on GPIO 26 = g, b is always 0.
+  DEFER = red 255 + green 120 (both on, looks amber). The protocol, STATE reply, OLED layout and
+  buzzer patterns are unchanged. GPIO 27 is now the push button (it was the unused blue channel),
+  so `DeviceState.gpio` lists GPIO 25 and 26 only. The virtual LED bar stays in the app only.
+- **Keypad pins** (not specified before): rows GPIO 15, 4, 16, 17; columns GPIO 5, 18, 19, 23.
+  Chosen to avoid GPIO 0, 2, 12 (boot pins), 34-39 (input only) and the pins used above. The ribbon
+  order R1 R2 R3 R4 C1 C2 C3 C4 is the common one; if keys come out wrong use the `D` key-test screen.
+- **Keypad and button are local helpers only**: they can show demo results or clear the display.
+  They send nothing on serial, so the app protocol stays exactly `LABEL,p,s` and `STATE`/`ERR`.
+- **Connection check**: `SerialDevice.connect()` sends `PING`; the sketch answers `ERR,need 3 fields`
+  (a harmless bad line), which proves the sketch is running. It also waits 2.5 s because the ESP32
+  reboots when the port opens.
+- **Sketch** boots with a 0.8 s LED and buzzer self-test, then waits ("Waiting for app").
