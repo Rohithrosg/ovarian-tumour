@@ -15,6 +15,8 @@ def _patient_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("OVARIAN_PATIENT_DIR", str(tmp_path / "patients"))
     import src.patients as P
     monkeypatch.setattr(P, "PATIENT_DIR", tmp_path / "patients")
+    # tests never open a real COM port, even on a PC with an ESP32 plugged in
+    monkeypatch.setattr("src.device.list_serial_ports", lambda: [])
 
 
 def app(page="Patients", **params):
@@ -362,8 +364,7 @@ def test_scan_page_handles_fake_and_real_images(tmp_path):
     assert not at.exception
 
 
-def test_analyse_flow_has_no_device_choice_and_beeps_every_run(tmp_path, monkeypatch):
-    monkeypatch.setattr("src.device.list_serial_ports", lambda: [])    # no board: on-screen output
+def test_analyse_flow_has_no_device_choice_and_beeps_every_run(tmp_path):
     at, _store = _patient_with_two_files(tmp_path)
     at.run()
     assert not at.exception, at.exception
