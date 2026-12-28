@@ -200,6 +200,13 @@ def get_device():
     return st.session_state["device"]
 
 
+@st.cache_resource(show_spinner=False)
+def serial_device(port: str) -> SerialDevice:
+    """One shared connection per COM port for the whole app. A second browser tab or a page refresh
+    would otherwise try to open the same port again and get 'Access is denied'."""
+    return SerialDevice(port)
+
+
 def choose_device():
     """Virtual device (default) or the real ESP32 on a COM port. Returns (device, can_connect)."""
     dev = get_device()
@@ -224,9 +231,11 @@ def choose_device():
         return dev, False
     labels = {p: f"{p}  {d}".strip() for p, d in ports}
     port = st.selectbox("COM port", list(labels), format_func=labels.get, key="dev_port")
-    if not isinstance(dev, SerialDevice) or dev.port != port:
-        dev.disconnect()
-        dev = st.session_state["device"] = SerialDevice(port)
+    shared = serial_device(port)
+    if dev is not shared:
+        if isinstance(dev, SerialDevice):
+            dev.disconnect()                       # leaving another port
+        dev = st.session_state["device"] = shared
         st.session_state["last_sent"] = None
     return dev, True
 
@@ -389,14 +398,25 @@ def buzzer_wav(state) -> bytes:
     return buf.getvalue()
 
 
-def device_panel(result, wide=False):
+def device_panel(result, wide=False, run_id=None):
     cl, cr = st.columns([1, 1.45], gap='large') if wide else (st.container(),) * 2
     with cl:
         st.subheader("Device")
         dev, can_connect = choose_device()
+        if (isinstance(dev, SerialDevice) and can_connect and not dev.connected
+                and not st.session_state.get("no_auto")
+                and st.session_state.get("auto_tried") != dev.port):
+            st.session_state["auto_tried"] = dev.port       # try the real board once, by itself
+            with st.spinner("Connecting to the ESP32 ..."):
+                try:
+                    dev.connect()
+                except DeviceError as e:
+                    st.error(f"Could not connect automatically: {e}")
+            st.session_state["last_sent"] = None
         c1, c2, c3 = st.columns([1, 1, 1.6], vertical_alignment="center")
         if c1.button("Connect", disabled=dev.connected or not can_connect, width="stretch",
                      key="dev_connect"):
+            st.session_state["no_auto"] = False
             try:
                 dev.connect()
             except DeviceError as e:
@@ -405,17 +425,19 @@ def device_panel(result, wide=False):
         if c2.button("Disconnect", disabled=not dev.connected, width="stretch",
                      key="dev_disconnect"):
             dev.disconnect()
+            st.session_state["no_auto"] = True
             st.session_state["last_sent"] = None
         new_msg = False
         if dev.connected and result is not None:
             msg = (result["device_label"], round(result["p"], 3), round(result["s"], 3))
-            if msg != st.session_state["last_sent"]:
+            key = (run_id, msg) if run_id is not None else msg   # every Run click sends again
+            if key != st.session_state["last_sent"]:
                 try:
                     dev.send(*msg)
                     new_msg = True
                 except DeviceError as e:
                     st.error(f"Device error: {e}")
-                st.session_state["last_sent"] = msg
+                st.session_state["last_sent"] = key
         state = dev.read_state()
         sound_on = st.toggle("Buzzer sound", value=True, key="dev_sound",
                              help="Plays the buzzer pattern when the device receives a result: "
@@ -1167,17 +1189,15 @@ def patient_page(store, feats, pid):
             return
         al, ar = st.columns([1, 1.05], gap="large")
         with al:
-            mode = st.radio("Run prediction on", ["Run new prediction (latest file)",
-                                                  "Choose a stored file"],
-                            horizontal=True, key=f"mode_{pid}", label_visibility="collapsed")
-            chosen = files[0]
-            if mode.startswith("Choose"):
-                labels = [f"{_file_rank(i)}  ·  {f.split('_', 1)[-1]}  ·  "
-                          f"{_date(recs[recs['source_file'] == f]['uploaded_at'].iloc[-1], '%d %b %Y, %H:%M')}"
-                          for i, f in enumerate(files)]
-                pick = st.selectbox("Stored file", labels, key=f"file_pick_{pid}_{len(files)}",
-                                    label_visibility="collapsed")
-                chosen = files[labels.index(pick)]
+            chosen = files[0]                                     # the file just uploaded
+            if len(files) > 1:
+                with st.expander("Run an older file instead (optional)"):
+                    labels = [f"{_file_rank(i)}  ·  {f.split('_', 1)[-1]}  ·  "
+                              f"{_date(recs[recs['source_file'] == f]['uploaded_at'].iloc[-1], '%d %b %Y, %H:%M')}"
+                              for i, f in enumerate(files)]
+                    pick = st.selectbox("Stored file", labels, key=f"file_pick_{pid}_{len(files)}",
+                                        label_visibility="collapsed")
+                    chosen = files[labels.index(pick)]
             in_file = recs[recs["source_file"] == chosen]["record_id"].tolist()
             rid = in_file[-1]
             c1, c2 = st.columns([2.2, 1], vertical_alignment="bottom")
@@ -1190,6 +1210,7 @@ def patient_page(store, feats, pid):
                 row = store.record(pid, rid)
                 vals = {f: (np.nan if pd.isna(row.get(f)) else float(row.get(f))) for f in feats}
                 res = predict(vals)
+                st.session_state["run_id"] = st.session_state.get("run_id", 0) + 1   # beep every run
                 store.save_prediction(pid, rid, res)
                 store.save_report(pid, rid, patient_report(
                     res, vals, None, f"{pid} {prof['name']}, record {rid}"))
@@ -1204,8 +1225,8 @@ def patient_page(store, feats, pid):
                                    file_name=f"{pid}_{prid}_report.txt", mime="text/plain",
                                    key=f"rep_{pid}_{prid}")
             else:
-                st.caption("Pick the latest or a stored file, then click Run prediction. Each run is saved to "
-                           "History.")
+                st.caption("Click Run prediction. The result is shown, sent to the board and the buzzer "
+                           "beeps. Each run is saved to History.")
         with ar:
             if pr and pr[0] == pid and pr[1] in cur_ids:
                 explain_view(pr[2])
@@ -1220,7 +1241,7 @@ def patient_page(store, feats, pid):
                     "Research prototype. Not a medical diagnosis.</div>", unsafe_allow_html=True)
         cur_pr = st.session_state.get("patient_result")
         device_panel(cur_pr[2] if cur_pr and cur_pr[0] == pid and cur_pr[1] in cur_ids else None,
-                     wide=True)
+                     wide=True, run_id=st.session_state.get("run_id"))
 
 
 def page_quick():

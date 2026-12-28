@@ -256,7 +256,6 @@ def test_files_are_kept_and_any_stored_file_can_be_run(tmp_path):
     at.button(key="run_P0001").click().run()
     assert at.session_state["patient_result"][1] == "R002"
     # option 2: pick the previous file from the ordered list
-    at.radio(key="mode_P0001").set_value("Choose a stored file").run()
     sel = at.selectbox(key="file_pick_P0001_2")
     assert sel.options[0].startswith("Latest") and sel.options[1].startswith("Previous")
     sel.select(sel.options[1]).run()
@@ -361,3 +360,14 @@ def test_scan_page_handles_fake_and_real_images(tmp_path):
     assert r.ok and r.p is None and "no prediction" in r.message.lower()
     at = app("Scan upload")
     assert not at.exception
+
+
+def test_every_run_prediction_sends_to_the_device_again(tmp_path):
+    at, _store = _patient_with_two_files(tmp_path)
+    at.button(key="dev_connect").click().run()            # virtual device, connected
+    for _ in range(3):
+        at.button(key="run_P0001").click().run()          # same file, same result each time
+        assert not at.exception, at.exception
+    sent = [e for e in at.session_state["device"].log
+            if e.direction == "TX" and e.text.split(",")[0] in ("LOW", "HIGH", "DEFER")]
+    assert len(sent) == 3                                 # one send (and one beep) per click
