@@ -163,3 +163,5 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
   (a harmless bad line), which proves the sketch is running. It also waits 2.5 s because the ESP32
   reboots when the port opens.
 - **Sketch** boots with a 0.8 s LED and buzzer self-test, then waits ("Waiting for app").
+
+- Report downloads (2026-12-28, Mani): the report is downloaded as a Word document (.docx) built by `src/report_docx.py` with the standard library only (no extra package). The text version is still what is stored in the patient's `reports` folder. Every report carries "Research prototype. Not a medical diagnosis." at the top and at the end.

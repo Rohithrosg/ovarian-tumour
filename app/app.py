@@ -40,6 +40,7 @@ from src.device import (OLED_H, OLED_W, VERDICT, DeviceError, SerialDevice, Virt
                         list_serial_ports)
 from src.patients import MAX_FILES, PatientError, PatientStore, template_csv
 from src.predict import features, predict
+from src.report_docx import DOCX_MIME, report_to_docx
 from src.uncertainty import DEFER, HIGH, LOW
 
 KEY_FEATURES = ["HE4", "CA125", "CEA", "AFP", "CA19-9", "NEU", "Age", "Menopause"]
@@ -858,8 +859,8 @@ def prediction_tab():
         with tp:
             with st.container(height=280, border=False):
                 st.text(report)
-            st.download_button("Download report (.txt)", report,
-                               file_name="ovarian_risk_report.txt", mime="text/plain")
+            st.download_button("Download report (Word document)", report_to_docx(report),
+                               file_name="ovarian_risk_report.docx", mime=DOCX_MIME)
     return result
 
 
@@ -1123,9 +1124,9 @@ def previous_reports(store, pid, prof, recs, hist, feats):
                 text, note = "", f"Could not rebuild this report: {e}"
         st.caption(note)
         if text:
-            st.download_button("Download this report (.txt)", text,
-                               file_name=f"{pid}_{row['record_id']}_report.txt",
-                               mime="text/plain", key=f"prevdl_{pid}_{pick}")
+            st.download_button("Download this report (Word document)", report_to_docx(text),
+                               file_name=f"{pid}_{row['record_id']}_report.docx",
+                               mime=DOCX_MIME, key=f"prevdl_{pid}_{pick}")
     with c2:
         if text:
             with st.container(height=330, border=False):
@@ -1279,8 +1280,8 @@ def patient_page(store, feats, pid):
                     _, prid, res, vals = pr
                     show_result(res)
                     rep = patient_report(res, vals, None, f"{pid} {prof['name']}, record {prid}")
-                    st.download_button(f"Download report for {prid} (.txt)", rep,
-                                       file_name=f"{pid}_{prid}_report.txt", mime="text/plain",
+                    st.download_button(f"Download report for {prid} (Word document)", report_to_docx(rep),
+                                       file_name=f"{pid}_{prid}_report.docx", mime=DOCX_MIME,
                                        key=f"rep_{pid}_{prid}")
                 else:
                     st.caption("Click Run prediction. The result is shown, sent to the board and the buzzer "
