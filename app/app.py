@@ -1582,8 +1582,11 @@ def main():
         st.markdown("<div class='brand'><div class='logo'>OR</div><div><div class='t1'>"
                     "Ovarian Risk</div><div class='t2'>AI screening demo</div>"
                     "</div></div>", unsafe_allow_html=True)
-        if st.query_params.get("pid") and "nav" not in st.session_state:
-            st.session_state["nav"] = "Patients"
+        if "nav" not in st.session_state:               # a refresh keeps the page that was open
+            if st.query_params.get("pid"):
+                st.session_state["nav"] = "Patients"
+            elif st.query_params.get("page") in PAGES:
+                st.session_state["nav"] = st.query_params.get("page")
         page = st.radio("Navigation", list(PAGES), key="nav", label_visibility="collapsed",
                         format_func=lambda p: p)
         sidebar_account(_SIGNED_IN_AS)
@@ -1594,6 +1597,8 @@ def main():
                     f"for research and demonstration only.</div>", unsafe_allow_html=True)
     if page != "Patients" and "pid" in st.query_params:
         del st.query_params["pid"]
+    if st.query_params.get("page") != page:
+        st.query_params["page"] = page
     return PAGES[page]()
 
 
