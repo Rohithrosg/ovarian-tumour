@@ -1247,8 +1247,8 @@ def patient_page(store, feats, pid):
             return
         al, ar = st.columns([1, 1.05], gap="large")
         with al:
-            chosen = files[0]                                     # the file just uploaded
-            if len(files) > 1:
+            with st.container(key=f"step2_{pid}"):
+                chosen = files[0]                                     # the file just uploaded
                 with st.expander("Run an older file instead (optional)"):
                     labels = [f"{_file_rank(i)}  ·  {f.split('_', 1)[-1]}  ·  "
                               f"{_date(recs[recs['source_file'] == f]['uploaded_at'].iloc[-1], '%d %b %Y, %H:%M')}"
@@ -1256,35 +1256,35 @@ def patient_page(store, feats, pid):
                     pick = st.selectbox("Stored file", labels, key=f"file_pick_{pid}_{len(files)}",
                                         label_visibility="collapsed")
                     chosen = files[labels.index(pick)]
-            in_file = recs[recs["source_file"] == chosen]["record_id"].tolist()
-            rid = in_file[-1]
-            c1, c2 = st.columns([2.2, 1], vertical_alignment="bottom")
-            if len(in_file) > 1:
-                rid = c1.selectbox("Row in this file", in_file, index=len(in_file) - 1,
-                                   key=f"rec_{pid}_{chosen}")
-            else:
-                c1.caption(f"File: {chosen.split('_', 1)[-1]} · record {rid}")
-            if c2.button("Run prediction", type="primary", key=f"run_{pid}", width="stretch"):
-                row = store.record(pid, rid)
-                vals = {f: (np.nan if pd.isna(row.get(f)) else float(row.get(f))) for f in feats}
-                res = predict(vals)
-                st.session_state["run_id"] = st.session_state.get("run_id", 0) + 1   # beep every run
-                store.save_prediction(pid, rid, res)
-                store.save_report(pid, rid, patient_report(
-                    res, vals, None, f"{pid} {prof['name']}, record {rid}"))
-                st.session_state["patient_result"] = (pid, rid, res, vals)
-                st.rerun()
-            pr = st.session_state.get("patient_result")
-            if pr and pr[0] == pid and pr[1] in cur_ids:
-                _, prid, res, vals = pr
-                show_result(res)
-                rep = patient_report(res, vals, None, f"{pid} {prof['name']}, record {prid}")
-                st.download_button(f"Download report for {prid} (.txt)", rep,
-                                   file_name=f"{pid}_{prid}_report.txt", mime="text/plain",
-                                   key=f"rep_{pid}_{prid}")
-            else:
-                st.caption("Click Run prediction. The result is shown, sent to the board and the buzzer "
-                           "beeps. Each run is saved to History.")
+                in_file = recs[recs["source_file"] == chosen]["record_id"].tolist()
+                rid = in_file[-1]
+                c1, c2 = st.columns([2.2, 1], vertical_alignment="bottom")
+                if len(in_file) > 1:
+                    rid = c1.selectbox("Row in this file", in_file, index=len(in_file) - 1,
+                                       key=f"rec_{pid}_{chosen}")
+                else:
+                    c1.caption(f"File: {chosen.split('_', 1)[-1]} · record {rid}")
+                if c2.button("Run prediction", type="primary", key=f"run_{pid}", width="stretch"):
+                    row = store.record(pid, rid)
+                    vals = {f: (np.nan if pd.isna(row.get(f)) else float(row.get(f))) for f in feats}
+                    res = predict(vals)
+                    st.session_state["run_id"] = st.session_state.get("run_id", 0) + 1   # beep every run
+                    store.save_prediction(pid, rid, res)
+                    store.save_report(pid, rid, patient_report(
+                        res, vals, None, f"{pid} {prof['name']}, record {rid}"))
+                    st.session_state["patient_result"] = (pid, rid, res, vals)
+                    st.rerun()
+                pr = st.session_state.get("patient_result")
+                if pr and pr[0] == pid and pr[1] in cur_ids:
+                    _, prid, res, vals = pr
+                    show_result(res)
+                    rep = patient_report(res, vals, None, f"{pid} {prof['name']}, record {prid}")
+                    st.download_button(f"Download report for {prid} (.txt)", rep,
+                                       file_name=f"{pid}_{prid}_report.txt", mime="text/plain",
+                                       key=f"rep_{pid}_{prid}")
+                else:
+                    st.caption("Click Run prediction. The result is shown, sent to the board and the buzzer "
+                               "beeps. Each run is saved to History.")
         with ar:
             if pr and pr[0] == pid and pr[1] in cur_ids:
                 explain_view(pr[2])
