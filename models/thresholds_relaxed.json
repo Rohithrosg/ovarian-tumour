@@ -1,0 +1,6 @@
+{
+  "tau": 0.5,
+  "s_max_relaxed": 0.22446424961090083,
+  "percentile": 95,
+  "source": "out-of-fold development predictions (5-fold)"
+}
