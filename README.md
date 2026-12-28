@@ -78,7 +78,7 @@ a scan model can be trained and dropped in as `models/scan_model.keras` (`src/sc
 - **Patients:** every patient by name, grouped by the date they were created, 6 per page with Prev/Next, with search,
   date filter, sort, last upload and latest result. Click anywhere on a row to open that
   patient's own page (its own link, `?pid=P0001`); **All patients** returns to the list.
-  The patient page has tabs: Analyse, Upload data, Records, History. Create a patient (code, year of birth, notes), upload a raw-data file
+  The patient page has tabs: Analyse (upload a file, run the prediction, see the result and send it to the ESP32 or the virtual device), AI insights, Previous reports, Records, History. Create a patient (code, year of birth, notes), upload a raw-data file
   (CSV or Excel, one row per test, columns named like `HE4`, `CA125`, `Age` ...; the template
   can be downloaded in the app; the raw dataset's own column layout also works). Each patient
   gets a separate folder in `patient_data/<id>/` with the original files, the parsed records

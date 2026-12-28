@@ -138,7 +138,7 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
   development median). The hold-out set is never used.
 - The "in plain words" text is written by fixed rules from SHAP values and votes. It is not a
   language model and says so on screen.
-- Patient page tab order is Upload data, Analyse, AI insights, Virtual device, Records, History.
+- Patient page tab order is Analyse (upload, run prediction, result, device panel), AI insights, Previous reports, Records, History. Upload data and the device controls were moved into the Analyse tab at Mani's request (2026-12-28).
 - Animations use CSS only and are switched off when the browser asks for reduced motion.
 
 ## Login (added 2026-12-22, not in the paper)

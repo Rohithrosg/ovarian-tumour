@@ -196,13 +196,13 @@ def test_device_views_show_positive_negative(sid, verdict):
             assert verdict in html, view
 
 
-def test_patient_tabs_upload_first_and_ai_tab(tmp_path):
+def test_patient_tabs_analyse_first_and_ai_tab(tmp_path):
     from src.patients import PatientStore
     at = app()
     at.button(key="new_patient_btn").click().run()
     at.text_input(key="np_name").input("PT-018")
     at.button[-1].click().run()
-    assert [t.label for t in at.tabs][:3] == ["Upload data", "Analyse", "AI insights"]
+    assert [t.label for t in at.tabs][:2] == ["Analyse", "AI insights"]
     store = PatientStore(tmp_path / "patients")
     row = {"HE4": "934.1", "CA125": ">2000", "NEU": "76.5", "Age": "61"}
     store.add_upload("P0001", "v.csv", (",".join(row) + "\n" + ",".join(row.values()) + "\n").encode(),

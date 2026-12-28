@@ -1083,8 +1083,8 @@ def patient_page(store, feats, pid):
   <div class='latest'><div class='lbl'>Latest result</div>{risk_chip(last)}</div>
 </div>""", unsafe_allow_html=True)
 
-    t_up, t_an, t_ai, t_prev, t_rec, t_hist = st.tabs(
-        ["Upload data", "Analyse", "AI insights", "Previous reports", "Records", "History"])
+    t_an, t_ai, t_prev, t_rec, t_hist = st.tabs(
+        ["Analyse", "AI insights", "Previous reports", "Records", "History"])
     msg = st.session_state.pop("upload_msg", None)
     with t_ai, guard("AI insights"):
         pr1 = st.session_state.get("patient_result")
@@ -1092,14 +1092,14 @@ def patient_page(store, feats, pid):
             ai_insights(pr1[2], pr1[3])
         else:
             st.info("Run a prediction in the Analyse tab first; the AI insights then appear here.")
-    with t_up:
+    def upload_section():
         if msg:
             st.success(msg[0])
             for w in msg[1]:
                 st.warning(w)
         st.markdown("<div class='section-sub'>Upload a CSV or Excel file: one row per test. "
                     "Every file is kept (up to 30 per patient; after that the oldest is "
-                    "dropped). Run any of them in the Analyse tab.</div>", unsafe_allow_html=True)
+                    "dropped). Run any of them below.</div>", unsafe_allow_html=True)
         gen = st.session_state.setdefault(f"upgen_{pid}", 0)
         up = st.file_uploader("Raw data file", type=["csv", "xlsx"], key=f"up_{pid}_{gen}",
                               label_visibility="collapsed")
@@ -1109,7 +1109,7 @@ def patient_page(store, feats, pid):
                 st.session_state[f"upgen_{pid}"] = gen + 1          # empties the upload box
                 st.session_state["upload_msg"] = (
                     f"Saved {up.name}: {len(new_ids)} record(s). It is the latest file; open the "
-                    f"Analyse tab and click Run prediction.", warns)
+                    f"Click Run prediction below.", warns)
                 st.session_state.pop("patient_result", None)
                 st.rerun()
             except PatientError as e:
@@ -1117,7 +1117,7 @@ def patient_page(store, feats, pid):
         st.markdown(f"<div class='mini-title'>Stored files ({len(files)} of {MAX_FILES})</div>",
                     unsafe_allow_html=True)
         if files:
-            with st.container(height=250, border=False):
+            with st.container(height=170, border=False):
                 for i, stored in enumerate(files):
                     shown = stored.split("_", 1)[1] if "_" in stored else stored
                     sub = recs[recs["source_file"] == stored]
@@ -1142,7 +1142,7 @@ def patient_page(store, feats, pid):
         previous_reports(store, pid, prof, recs, hist, feats)
     with t_rec:
         if cur.empty:
-            st.info("No records yet. Use the Upload data tab.")
+            st.info("No records yet. Upload a file in the Analyse tab.")
         else:
             show = cur[["record_id", "uploaded_at", "source_file"] + KEY_FEATURES].copy()
             show["missing values"] = cur[feats].isna().sum(axis=1)
@@ -1156,8 +1156,14 @@ def patient_page(store, feats, pid):
             st.dataframe(h.rename(columns={"p": "malignancy p", "s": "disagreement s"}),
                          hide_index=True, width="stretch", height=300)
     with t_an:
+        st.markdown("<div class='mini-title'>Step 1 · Upload the test file (CSV or Excel)</div>",
+                    unsafe_allow_html=True)
+        upload_section()
+        st.divider()
+        st.markdown("<div class='mini-title'>Step 2 · Run the prediction and read the result</div>",
+                    unsafe_allow_html=True)
         if cur.empty:
-            st.info("This patient has no test records yet. Open the **Upload data** tab to add a file.")
+            st.info("This patient has no test records yet. Upload a file above.")
             return
         al, ar = st.columns([1, 1.05], gap="large")
         with al:
@@ -1207,7 +1213,7 @@ def patient_page(store, feats, pid):
                 st.markdown("<div class='empty'>The explanation chart appears here after a "
                             "prediction.</div>", unsafe_allow_html=True)
         st.divider()
-        st.markdown("<div class='mini-title'>Device (ESP32 board or on-screen virtual board)</div>"
+        st.markdown("<div class='mini-title'>Step 3 · Show the result on the device (ESP32 board or on-screen board)</div>"
                     "<div class='section-sub'>1) Choose Real ESP32 (USB) and its COM port, or Virtual "
                     "device. 2) Click Connect. 3) Click Run prediction: the result is sent to the "
                     "board automatically (screen, LED, buzzer). Close Arduino Serial Monitor first. "
