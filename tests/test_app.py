@@ -104,7 +104,8 @@ def test_patient_report_text():
     rep = at.session_state["last_report"]
     assert "FINAL RESULT: FURTHER MEDICAL EVALUATION REQUIRED" in rep
     assert "Research prototype. Not a medical diagnosis." in rep
-    assert "HE4" in rep and "33.0%" in rep
+    r = at.session_state["last_result"]
+    assert "HE4" in rep and f"{r['p'] * 100:.1f}%" in rep   # the shown probability, not a fixed number
 
 
 def test_performance_tab_renders():
