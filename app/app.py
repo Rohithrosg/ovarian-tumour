@@ -203,6 +203,11 @@ def get_device():
 def choose_device():
     """Virtual device (default) or the real ESP32 on a COM port. Returns (device, can_connect)."""
     dev = get_device()
+    if "dev_mode" not in st.session_state:   # a USB-serial board is plugged in: start on the real board
+        usb = ("CP210", "CH340", "CH910", "FTDI", "USB")
+        st.session_state["dev_mode"] = ("Real ESP32 (USB)" if any(
+            any(k in (d or "").upper() for k in usb) for _, d in list_serial_ports())
+            else "Virtual device")
     mode = st.radio("Device", ["Virtual device", "Real ESP32 (USB)"], horizontal=True,
                     key="dev_mode", label_visibility="collapsed")
     if mode == "Virtual device":
@@ -402,7 +407,7 @@ def device_panel(result, wide=False):
             dev.disconnect()
             st.session_state["last_sent"] = None
         new_msg = False
-        if dev.connected:
+        if dev.connected and result is not None:
             msg = (result["device_label"], round(result["p"], 3), round(result["s"], 3))
             if msg != st.session_state["last_sent"]:
                 try:
@@ -420,6 +425,8 @@ def device_panel(result, wide=False):
             st.audio(buzzer_wav(state), format="audio/wav", autoplay=new_msg)
         c3.caption(("🟢 Connected · showing the STATE reply" if dev.connected
                     else "⚪ Disconnected · click Connect to send the result"))
+        if dev.connected and result is None:
+            st.caption("Connected. Click Run prediction above: the result goes to the board.")
         view = st.radio("Output view", DEVICE_VIEWS, horizontal=True, key="dev_view",
                         label_visibility="collapsed")
     with cr:
@@ -1076,9 +1083,8 @@ def patient_page(store, feats, pid):
   <div class='latest'><div class='lbl'>Latest result</div>{risk_chip(last)}</div>
 </div>""", unsafe_allow_html=True)
 
-    t_up, t_an, t_ai, t_dev, t_prev, t_rec, t_hist = st.tabs(
-        ["Upload data", "Analyse", "AI insights", "Virtual device", "Previous reports",
-         "Records", "History"])
+    t_up, t_an, t_ai, t_prev, t_rec, t_hist = st.tabs(
+        ["Upload data", "Analyse", "AI insights", "Previous reports", "Records", "History"])
     msg = st.session_state.pop("upload_msg", None)
     with t_ai, guard("AI insights"):
         pr1 = st.session_state.get("patient_result")
@@ -1086,12 +1092,6 @@ def patient_page(store, feats, pid):
             ai_insights(pr1[2], pr1[3])
         else:
             st.info("Run a prediction in the Analyse tab first; the AI insights then appear here.")
-    with t_dev:
-        pr0 = st.session_state.get("patient_result")
-        if pr0 and pr0[0] == pid and pr0[1] in cur_ids:
-            device_panel(pr0[2], wide=True)
-        else:
-            st.info("Run a prediction in the Analyse tab first; the device then shows it.")
     with t_up:
         if msg:
             st.success(msg[0])
@@ -1206,6 +1206,15 @@ def patient_page(store, feats, pid):
             else:
                 st.markdown("<div class='empty'>The explanation chart appears here after a "
                             "prediction.</div>", unsafe_allow_html=True)
+        st.divider()
+        st.markdown("<div class='mini-title'>Device (ESP32 board or on-screen virtual board)</div>"
+                    "<div class='section-sub'>1) Choose Real ESP32 (USB) and its COM port, or Virtual "
+                    "device. 2) Click Connect. 3) Click Run prediction: the result is sent to the "
+                    "board automatically (screen, LED, buzzer). Close Arduino Serial Monitor first. "
+                    "Research prototype. Not a medical diagnosis.</div>", unsafe_allow_html=True)
+        cur_pr = st.session_state.get("patient_result")
+        device_panel(cur_pr[2] if cur_pr and cur_pr[0] == pid and cur_pr[1] in cur_ids else None,
+                     wide=True)
 
 
 def page_quick():
