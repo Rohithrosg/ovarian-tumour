@@ -146,3 +146,11 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
 - Lock-out after 5 wrong tries (5 min, doubling each time), 30 min idle timeout, 8 h session limit, sign-out button, in-memory sign-in log.
 - More accounts: set `OVARIAN_USERS` (env) or Streamlit secret `auth_users` to JSON from `python -m src.auth <email>`. This replaces the built-in account.
 - Limits: it is a demo-grade login (in-memory lock-out resets on app restart; no password reset or 2FA). The older optional `APP_PASSWORD` patient-records lock is unchanged.
+
+## Relaxed deferral mode (extension, 2026-12-28, not in the paper)
+- Requested by Mani. Paper rule stays the default and `thresholds.json` is unchanged.
+- `src/relaxed.py`: same rule, s_max = 95th instead of 90th percentile of development OOF s,
+  tau unchanged (0.50). Hold-out scored once, nothing chosen on it. Output: `relaxed_mode.csv`,
+  `models/thresholds_relaxed.json`. Not wired into the app.
+- Tested on development CV only (3 fold seeds): Platt calibration and XGBoost+RF blending gave no
+  repeatable gain; deferral is ~10% by construction under the paper's rule.
