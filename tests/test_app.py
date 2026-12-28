@@ -20,6 +20,7 @@ def _patient_dir(tmp_path, monkeypatch):
 def app(page="Patients", **params):
     at = AppTest.from_file(APP, default_timeout=180)
     at.session_state["nav"] = page
+    at.session_state["dev_mode"] = "Virtual device"   # never open a real COM port in tests
     at.session_state["auth"] = {"email": "tester@example.org", "start": time.time(),
                                 "last": time.time()}
     for k, v in params.items():
