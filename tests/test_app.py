@@ -362,12 +362,18 @@ def test_scan_page_handles_fake_and_real_images(tmp_path):
     assert not at.exception
 
 
-def test_every_run_prediction_sends_to_the_device_again(tmp_path):
+def test_analyse_flow_has_no_device_choice_and_beeps_every_run(tmp_path, monkeypatch):
+    monkeypatch.setattr("src.device.list_serial_ports", lambda: [])    # no board: on-screen output
     at, _store = _patient_with_two_files(tmp_path)
-    at.button(key="dev_connect").click().run()            # virtual device, connected
+    at.run()
+    assert not at.exception, at.exception
+    assert not any(r.key == "dev_mode" for r in at.radio)              # Virtual/Real choice removed
+    assert not any(b.key == "dev_connect" for b in at.button)         # no manual Connect either
     for _ in range(3):
-        at.button(key="run_P0001").click().run()          # same file, same result each time
+        at.button(key="run_P0001").click().run()                      # same file, same result
         assert not at.exception, at.exception
-    sent = [e for e in at.session_state["device"].log
+    dev = at.session_state["analyse_screen"]
+    sent = [e for e in dev.log
             if e.direction == "TX" and e.text.split(",")[0] in ("LOW", "HIGH", "DEFER")]
-    assert len(sent) == 3                                 # one send (and one beep) per click
+    assert len(sent) == 3                                              # one send + beep per click
+    assert at.session_state["device_state"] is not None

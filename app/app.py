@@ -210,11 +210,6 @@ def serial_device(port: str) -> SerialDevice:
 def choose_device():
     """Virtual device (default) or the real ESP32 on a COM port. Returns (device, can_connect)."""
     dev = get_device()
-    if "dev_mode" not in st.session_state:   # a USB-serial board is plugged in: start on the real board
-        usb = ("CP210", "CH340", "CH910", "FTDI", "USB")
-        st.session_state["dev_mode"] = ("Real ESP32 (USB)" if any(
-            any(k in (d or "").upper() for k in usb) for _, d in list_serial_ports())
-            else "Virtual device")
     mode = st.radio("Device", ["Virtual device", "Real ESP32 (USB)"], horizontal=True,
                     key="dev_mode", label_visibility="collapsed")
     if mode == "Virtual device":
@@ -489,6 +484,69 @@ def device_panel(result, wide=False, run_id=None):
                     unsafe_allow_html=True)
         with st.container(height=78, border=False):
             st.code("\n".join(lines[::-1]) or "(empty)", language=None)
+    st.session_state["device_state"] = state
+
+
+def find_esp32_port():
+    """COM port of a USB-serial ESP32 board (CP210x / CH340 ...), or None."""
+    usb = ("CP210", "CH340", "CH910", "FTDI", "USB")
+    for port, desc in list_serial_ports():
+        if any(k in (desc or "").upper() for k in usb):
+            return port
+    return None
+
+
+def analyse_device(result, run_id):
+    """Step 3 of the Analyse page. No device choice: the real ESP32 connects by itself when a
+    result is to be shown; with no board plugged in the on-screen board shows the same output."""
+    port = find_esp32_port()
+    if port:
+        dev = serial_device(port)
+        where = f"ESP32 on {port}"
+    else:
+        dev = st.session_state.setdefault("analyse_screen", VirtualDevice())
+        where = "no ESP32 found (plug it in with a data USB cable): on-screen board only"
+    if result is None:
+        st.caption(f"Click Run prediction. Output goes to: {where}.")
+        return
+    msg = (result["device_label"], round(result["p"], 3), round(result["s"], 3))
+    key = (run_id, port, msg)                       # every Run click sends (and beeps) again
+    new_msg = False
+    if key != st.session_state.get("last_sent"):
+        st.session_state["dev_error"] = None
+        if not dev.connected:
+            with st.spinner("Connecting to the ESP32 ..." if port else "Starting the on-screen board ..."):
+                try:
+                    dev.connect()
+                except DeviceError as e:
+                    st.session_state["dev_error"] = f"Could not connect to {port}: {e}"
+        if dev.connected:
+            try:
+                dev.send(*msg)
+                new_msg = True
+            except DeviceError as e:
+                st.session_state["dev_error"] = f"Device error: {e}"
+        st.session_state["last_sent"] = key
+    state = dev.read_state()
+    cl, cr = st.columns([1, 1.45], gap="large")
+    with cl:
+        if st.session_state.get("dev_error"):
+            st.error(st.session_state["dev_error"] + "  Close Arduino Serial Monitor and other "
+                     "programs that use the port, then click Send again.")
+        elif state:
+            st.success(f"Sent to {where}. Screen: {state.verdict}.")
+        if st.button("Send again to the board", key="dev_resend", width="stretch"):
+            st.session_state["run_id"] = st.session_state.get("run_id", 0) + 1
+            st.rerun()
+        sound_on = st.toggle("Beep sound", value=True, key="dev_sound",
+                             help="LOW 1 short beep, HIGH 3 long beeps, DEFER 2 short beeps.")
+        if state and sound_on:
+            st.audio(buzzer_wav(state), format="audio/wav", autoplay=new_msg)
+        lines = [f"{e.time} {e.direction}  {e.text}" for e in dev.log[-20:]]
+        with st.expander("Serial log (TX app to device, RX device to app)"):
+            st.code("\n".join(lines[::-1]) or "(empty)", language=None)
+    with cr:
+        st.markdown(board_html(state), unsafe_allow_html=True)
     st.session_state["device_state"] = state
 
 
@@ -1234,14 +1292,13 @@ def patient_page(store, feats, pid):
                 st.markdown("<div class='empty'>The explanation chart appears here after a "
                             "prediction.</div>", unsafe_allow_html=True)
         st.divider()
-        st.markdown("<div class='mini-title'>Step 3 · Show the result on the device (ESP32 board or on-screen board)</div>"
-                    "<div class='section-sub'>1) Choose Real ESP32 (USB) and its COM port, or Virtual "
-                    "device. 2) Click Connect. 3) Click Run prediction: the result is sent to the "
-                    "board automatically (screen, LED, buzzer). Close Arduino Serial Monitor first. "
+        st.markdown("<div class='mini-title'>Step 3 · Result on the device and beep</div>"
+                    "<div class='section-sub'>After Run prediction the ESP32 connects by itself, shows "
+                    "the result (screen, LED) and beeps by risk. Close Arduino Serial Monitor first. "
                     "Research prototype. Not a medical diagnosis.</div>", unsafe_allow_html=True)
         cur_pr = st.session_state.get("patient_result")
-        device_panel(cur_pr[2] if cur_pr and cur_pr[0] == pid and cur_pr[1] in cur_ids else None,
-                     wide=True, run_id=st.session_state.get("run_id"))
+        analyse_device(cur_pr[2] if cur_pr and cur_pr[0] == pid and cur_pr[1] in cur_ids else None,
+                       st.session_state.get("run_id"))
 
 
 def page_quick():
