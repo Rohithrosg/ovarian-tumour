@@ -378,3 +378,14 @@ def test_analyse_flow_has_no_device_choice_and_beeps_every_run(tmp_path):
             if e.direction == "TX" and e.text.split(",")[0] in ("LOW", "HIGH", "DEFER")]
     assert len(sent) == 3                                              # one send + beep per click
     assert at.session_state["device_state"] is not None
+
+
+def test_empty_patient_list_offers_sample_patients():
+    at = app("Patients")
+    btn = [b for b in at.button if b.key == "load_samples"]
+    assert btn, "sample-patients button missing on an empty list"
+    btn[0].click()
+    at.run()
+    assert not at.exception
+    assert not [b for b in at.button if b.key == "load_samples"]
+    assert "DEMO-" in at.main.markdown[0].value or any("DEMO-" in m.value for m in at.markdown)

@@ -236,3 +236,24 @@ class PatientStore:
         f = self._dir(pid) / "predictions.csv"
         return pd.read_csv(f) if f.exists() else pd.DataFrame(
             columns=["record_id", "predicted_at", "decision", "p", "s"])
+
+
+def load_sample_patients(store: "PatientStore", features: list, per_class: int = 2) -> list:
+    """Demo only: add real hold-out rows of the public dataset as sample patients (no invented data).
+    Uses the first `per_class` benign and malignant hold-out patients. The label is NOT stored."""
+    df = pd.read_csv(C.CLEAN_CSV)
+    hold = set(json.loads(C.SPLIT_JSON.read_text())["holdout"])
+    df = df[df["SUBJECT_ID"].isin(hold)].sort_values("SUBJECT_ID")
+    have = {p["name"] for p in store.list_patients()}
+    made = []
+    for label in (0, 1):
+        for _, row in df[df["y"] == label].head(per_class).iterrows():
+            name = f"DEMO-{int(row['SUBJECT_ID'])}"
+            if name in have:
+                continue
+            pid = store.create_patient(name, None, "Sample row from the public dataset (demo).")
+            csv = ",".join(features) + "\n" + ",".join(
+                "" if pd.isna(row[f]) else str(row[f]) for f in features) + "\n"
+            store.add_upload(pid, f"{name}.csv", csv.encode(), features)
+            made.append(pid)
+    return made
