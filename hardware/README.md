@@ -59,3 +59,7 @@ The online demo cannot reach your COM port; run the app on the PC the ESP32 is p
 | Buzzer silent | it must be an ACTIVE buzzer, + on GPIO 14 |
 | Wrong keys | use key `D` (key test) and compare with the pin table in `docs/WIRING.md` |
 | Compile error "Keypad.h" or "Adafruit_SSD1306.h" | install the libraries in step 2.4 |
+
+
+## Keypad shows the wrong key
+If keys give the wrong result (for example key 1 acts like another key), the keypad header is wired from the other end. In `esp32_display.ino` set `#define KEYPAD_REVERSED 1` and upload again. A key that never reacts is usually a loose jumper wire on its row or column pin (check GPIO 5 for key 0 on the first prototype).
