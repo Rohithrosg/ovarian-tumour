@@ -107,3 +107,22 @@ def test_list_shows_last_upload_and_result(store):
                                         "tau": 0.5, "s_max": 0.19, "missing": []})
     p = store.list_patients()[0]
     assert p["last_upload"] and p["last_result"] == "HIGH risk" and p["last_activity"] >= p["created"]
+
+
+def test_load_sample_patients_uses_real_holdout_rows(tmp_path):
+    from src import config as C
+    from src.patients import PatientStore, load_sample_patients
+    import json, pandas as pd
+    feats = [c for c in pd.read_csv(C.CLEAN_CSV, nrows=1).columns if c not in ("SUBJECT_ID", "y")]
+    store = PatientStore(tmp_path)
+    made = load_sample_patients(store, feats)
+    assert len(made) == 4
+    hold = set(json.loads(C.SPLIT_JSON.read_text())["holdout"])
+    clean = pd.read_csv(C.CLEAN_CSV).set_index("SUBJECT_ID")
+    for pid in made:
+        sid = int(store.profile(pid)["name"].split("-")[1])
+        assert sid in hold
+        rec = store.records(pid)
+        assert "y" not in rec.columns and "SUBJECT_ID" not in rec.columns
+        assert float(rec["Age"].iloc[0]) == float(clean.loc[sid, "Age"])
+    assert load_sample_patients(store, feats) == []          # no duplicates

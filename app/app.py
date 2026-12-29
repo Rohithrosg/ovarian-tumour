@@ -38,7 +38,7 @@ from src import config as C
 from src.data import load_split
 from src.device import (OLED_H, OLED_W, VERDICT, DeviceError, SerialDevice, VirtualDevice,
                         list_serial_ports)
-from src.patients import MAX_FILES, PatientError, PatientStore, template_csv
+from src.patients import MAX_FILES, PatientError, PatientStore, load_sample_patients, template_csv
 from src.predict import features, predict
 from src.report_docx import DOCX_MIME, report_to_docx
 from src.uncertainty import DEFER, HIGH, LOW
@@ -998,6 +998,10 @@ def patients_list(store, feats):
         st.markdown("<div class='empty'><b>No patients yet</b><br>Click <b>＋ New patient</b> to "
                     "create the first one, then upload a CSV or Excel file of test results."
                     "</div>", unsafe_allow_html=True)
+        if st.button("Load 4 sample patients (real rows of the public dataset, demo)",
+                     key="load_samples", width="stretch"):
+            load_sample_patients(store, feats)
+            st.rerun()
         return
     if st.session_state.get("pt_sig") != (q, day, order):
         st.session_state["pt_sig"] = (q, day, order)
