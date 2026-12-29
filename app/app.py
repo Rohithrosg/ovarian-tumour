@@ -36,9 +36,11 @@ for _m in (src.device, src.patients):
 
 from src import config as C
 from src.data import load_split
-from src.device import OLED_H, OLED_W, VERDICT, DeviceError, VirtualDevice
+from src.device import (OLED_H, OLED_W, VERDICT, DeviceError, SerialDevice, VirtualDevice,
+                        list_serial_ports)
 from src.patients import MAX_FILES, PatientError, PatientStore, template_csv
 from src.predict import features, predict
+from src.report_docx import DOCX_MIME, report_to_docx
 from src.uncertainty import DEFER, HIGH, LOW
 
 KEY_FEATURES = ["HE4", "CA125", "CEA", "AFP", "CA19-9", "NEU", "Age", "Menopause"]
@@ -199,6 +201,41 @@ def get_device():
     return st.session_state["device"]
 
 
+@st.cache_resource(show_spinner=False)
+def serial_device(port: str) -> SerialDevice:
+    """One shared connection per COM port for the whole app. A second browser tab or a page refresh
+    would otherwise try to open the same port again and get 'Access is denied'."""
+    return SerialDevice(port)
+
+
+def choose_device():
+    """Virtual device (default) or the real ESP32 on a COM port. Returns (device, can_connect)."""
+    dev = get_device()
+    mode = st.radio("Device", ["Virtual device", "Real ESP32 (USB)"], horizontal=True,
+                    key="dev_mode", label_visibility="collapsed")
+    if mode == "Virtual device":
+        if not isinstance(dev, VirtualDevice):
+            dev.disconnect()
+            dev = st.session_state["device"] = VirtualDevice()
+            st.session_state["last_sent"] = None
+        return dev, True
+    ports = list_serial_ports()
+    if not ports:
+        st.warning("No COM port found. Plug in the ESP32 with a data USB cable and install the "
+                   "USB driver (see hardware/README.md). This works only when the app runs on "
+                   "the same PC as the ESP32, not on the online demo.")
+        return dev, False
+    labels = {p: f"{p}  {d}".strip() for p, d in ports}
+    port = st.selectbox("COM port", list(labels), format_func=labels.get, key="dev_port")
+    shared = serial_device(port)
+    if dev is not shared:
+        if isinstance(dev, SerialDevice):
+            dev.disconnect()                       # leaving another port
+        dev = st.session_state["device"] = shared
+        st.session_state["last_sent"] = None
+    return dev, True
+
+
 def oled_svg(state, scale=3):
     """Draw the 128x64 OLED from the device state (blank if none)."""
     w, h = OLED_W * scale, OLED_H * scale
@@ -252,7 +289,7 @@ def board_html(state):
   <div class='pcb-row'>
     <div>{oled_svg(state, scale=2)}<div class='pcb-lbl'>SSD1306 OLED 128×64 · I2C 0x3C</div></div>
     <div class='pcb-side'>
-      <div class='pcb-item'>{led_svg(state)}<div class='pcb-lbl'>RGB LED · GPIO 25/26/27</div></div>
+      <div class='pcb-item'>{led_svg(state)}<div class='pcb-lbl'>Red + green LED · GPIO 25/26</div></div>
       <div class='pcb-item'><div class='buzz {'on' if buzz else ''}'>{'♪ ' + buzz['pattern'] if buzz else '♪ silent'}</div>
         <div class='pcb-lbl'>Buzzer · GPIO 14</div></div>
       <div class='pcb-item'><div class='verdict-chip' style='background:{vcol}'>{verdict}</div>
@@ -357,29 +394,46 @@ def buzzer_wav(state) -> bytes:
     return buf.getvalue()
 
 
-def device_panel(result, wide=False):
-    dev = get_device()
+def device_panel(result, wide=False, run_id=None):
     cl, cr = st.columns([1, 1.45], gap='large') if wide else (st.container(),) * 2
     with cl:
-        st.subheader("Virtual device")
+        st.subheader("Device")
+        dev, can_connect = choose_device()
+        if (isinstance(dev, SerialDevice) and can_connect and not dev.connected
+                and not st.session_state.get("no_auto")
+                and st.session_state.get("auto_tried") != dev.port):
+            st.session_state["auto_tried"] = dev.port       # try the real board once, by itself
+            with st.spinner("Connecting to the ESP32 ..."):
+                try:
+                    dev.connect()
+                except DeviceError as e:
+                    st.error(f"Could not connect automatically: {e}")
+            st.session_state["last_sent"] = None
         c1, c2, c3 = st.columns([1, 1, 1.6], vertical_alignment="center")
-        if c1.button("Connect", disabled=dev.connected, width="stretch", key="dev_connect"):
-            dev.connect()
+        if c1.button("Connect", disabled=dev.connected or not can_connect, width="stretch",
+                     key="dev_connect"):
+            st.session_state["no_auto"] = False
+            try:
+                dev.connect()
+            except DeviceError as e:
+                st.error(f"Could not connect: {e}")
             st.session_state["last_sent"] = None
         if c2.button("Disconnect", disabled=not dev.connected, width="stretch",
                      key="dev_disconnect"):
             dev.disconnect()
+            st.session_state["no_auto"] = True
             st.session_state["last_sent"] = None
         new_msg = False
-        if dev.connected:
+        if dev.connected and result is not None:
             msg = (result["device_label"], round(result["p"], 3), round(result["s"], 3))
-            if msg != st.session_state["last_sent"]:
+            key = (run_id, msg) if run_id is not None else msg   # every Run click sends again
+            if key != st.session_state["last_sent"]:
                 try:
                     dev.send(*msg)
                     new_msg = True
                 except DeviceError as e:
                     st.error(f"Device error: {e}")
-                st.session_state["last_sent"] = msg
+                st.session_state["last_sent"] = key
         state = dev.read_state()
         sound_on = st.toggle("Buzzer sound", value=True, key="dev_sound",
                              help="Plays the buzzer pattern when the device receives a result: "
@@ -389,6 +443,8 @@ def device_panel(result, wide=False):
             st.audio(buzzer_wav(state), format="audio/wav", autoplay=new_msg)
         c3.caption(("🟢 Connected · showing the STATE reply" if dev.connected
                     else "⚪ Disconnected · click Connect to send the result"))
+        if dev.connected and result is None:
+            st.caption("Connected. Click Run prediction above: the result goes to the board.")
         view = st.radio("Output view", DEVICE_VIEWS, horizontal=True, key="dev_view",
                         label_visibility="collapsed")
     with cr:
@@ -421,7 +477,7 @@ def device_panel(result, wide=False):
                              "level": state.buzzer["pattern"], "avg V": 0.0})
             else:
                 rows = [{"GPIO": pin, "part": c, "duty": 0, "level": "LOW", "avg V": 0.0}
-                        for pin, c in ((25, "LED R"), (26, "LED G"), (27, "LED B"), (14, "Buzzer"))]
+                        for pin, c in ((25, "LED R"), (26, "LED G"), (14, "Buzzer"))]
             st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=178)
     with cl:
         lines = [f"{e.time} {e.direction}  {e.text}" for e in dev.log[-20:]]
@@ -429,6 +485,69 @@ def device_panel(result, wide=False):
                     unsafe_allow_html=True)
         with st.container(height=78, border=False):
             st.code("\n".join(lines[::-1]) or "(empty)", language=None)
+    st.session_state["device_state"] = state
+
+
+def find_esp32_port():
+    """COM port of a USB-serial ESP32 board (CP210x / CH340 ...), or None."""
+    usb = ("CP210", "CH340", "CH910", "FTDI", "USB")
+    for port, desc in list_serial_ports():
+        if any(k in (desc or "").upper() for k in usb):
+            return port
+    return None
+
+
+def analyse_device(result, run_id):
+    """Step 3 of the Analyse page. No device choice: the real ESP32 connects by itself when a
+    result is to be shown; with no board plugged in the on-screen board shows the same output."""
+    port = find_esp32_port()
+    if port:
+        dev = serial_device(port)
+        where = f"ESP32 on {port}"
+    else:
+        dev = st.session_state.setdefault("analyse_screen", VirtualDevice())
+        where = "no ESP32 found (plug it in with a data USB cable): on-screen board only"
+    if result is None:
+        st.caption(f"Click Run prediction. Output goes to: {where}.")
+        return
+    msg = (result["device_label"], round(result["p"], 3), round(result["s"], 3))
+    key = (run_id, port, msg)                       # every Run click sends (and beeps) again
+    new_msg = False
+    if key != st.session_state.get("last_sent"):
+        st.session_state["dev_error"] = None
+        if not dev.connected:
+            with st.spinner("Connecting to the ESP32 ..." if port else "Starting the on-screen board ..."):
+                try:
+                    dev.connect()
+                except DeviceError as e:
+                    st.session_state["dev_error"] = f"Could not connect to {port}: {e}"
+        if dev.connected:
+            try:
+                dev.send(*msg)
+                new_msg = True
+            except DeviceError as e:
+                st.session_state["dev_error"] = f"Device error: {e}"
+        st.session_state["last_sent"] = key
+    state = dev.read_state()
+    cl, cr = st.columns([1, 1.45], gap="large")
+    with cl:
+        if st.session_state.get("dev_error"):
+            st.error(st.session_state["dev_error"] + "  Close Arduino Serial Monitor and other "
+                     "programs that use the port, then click Send again.")
+        elif state:
+            st.success(f"Sent to {where}. Screen: {state.verdict}.")
+        if st.button("Send again to the board", key="dev_resend", width="stretch"):
+            st.session_state["run_id"] = st.session_state.get("run_id", 0) + 1
+            st.rerun()
+        sound_on = st.toggle("Beep sound", value=True, key="dev_sound",
+                             help="LOW 1 short beep, HIGH 3 long beeps, DEFER 2 short beeps.")
+        if state and sound_on:
+            st.audio(buzzer_wav(state), format="audio/wav", autoplay=new_msg)
+        lines = [f"{e.time} {e.direction}  {e.text}" for e in dev.log[-20:]]
+        with st.expander("Serial log (TX app to device, RX device to app)"):
+            st.code("\n".join(lines[::-1]) or "(empty)", language=None)
+    with cr:
+        st.markdown(board_html(state), unsafe_allow_html=True)
     st.session_state["device_state"] = state
 
 
@@ -740,8 +859,8 @@ def prediction_tab():
         with tp:
             with st.container(height=280, border=False):
                 st.text(report)
-            st.download_button("Download report (.txt)", report,
-                               file_name="ovarian_risk_report.txt", mime="text/plain")
+            st.download_button("Download report (Word document)", report_to_docx(report),
+                               file_name="ovarian_risk_report.docx", mime=DOCX_MIME)
     return result
 
 
@@ -1005,9 +1124,9 @@ def previous_reports(store, pid, prof, recs, hist, feats):
                 text, note = "", f"Could not rebuild this report: {e}"
         st.caption(note)
         if text:
-            st.download_button("Download this report (.txt)", text,
-                               file_name=f"{pid}_{row['record_id']}_report.txt",
-                               mime="text/plain", key=f"prevdl_{pid}_{pick}")
+            st.download_button("Download this report (Word document)", report_to_docx(text),
+                               file_name=f"{pid}_{row['record_id']}_report.docx",
+                               mime=DOCX_MIME, key=f"prevdl_{pid}_{pick}")
     with c2:
         if text:
             with st.container(height=330, border=False):
@@ -1045,9 +1164,8 @@ def patient_page(store, feats, pid):
   <div class='latest'><div class='lbl'>Latest result</div>{risk_chip(last)}</div>
 </div>""", unsafe_allow_html=True)
 
-    t_up, t_an, t_ai, t_dev, t_prev, t_rec, t_hist = st.tabs(
-        ["Upload data", "Analyse", "AI insights", "Virtual device", "Previous reports",
-         "Records", "History"])
+    t_an, t_ai, t_prev, t_rec, t_hist = st.tabs(
+        ["Analyse", "AI insights", "Previous reports", "Records", "History"])
     msg = st.session_state.pop("upload_msg", None)
     with t_ai, guard("AI insights"):
         pr1 = st.session_state.get("patient_result")
@@ -1055,20 +1173,14 @@ def patient_page(store, feats, pid):
             ai_insights(pr1[2], pr1[3])
         else:
             st.info("Run a prediction in the Analyse tab first; the AI insights then appear here.")
-    with t_dev:
-        pr0 = st.session_state.get("patient_result")
-        if pr0 and pr0[0] == pid and pr0[1] in cur_ids:
-            device_panel(pr0[2], wide=True)
-        else:
-            st.info("Run a prediction in the Analyse tab first; the device then shows it.")
-    with t_up:
+    def upload_section():
         if msg:
             st.success(msg[0])
             for w in msg[1]:
                 st.warning(w)
         st.markdown("<div class='section-sub'>Upload a CSV or Excel file: one row per test. "
                     "Every file is kept (up to 30 per patient; after that the oldest is "
-                    "dropped). Run any of them in the Analyse tab.</div>", unsafe_allow_html=True)
+                    "dropped). Run any of them below.</div>", unsafe_allow_html=True)
         gen = st.session_state.setdefault(f"upgen_{pid}", 0)
         up = st.file_uploader("Raw data file", type=["csv", "xlsx"], key=f"up_{pid}_{gen}",
                               label_visibility="collapsed")
@@ -1078,7 +1190,7 @@ def patient_page(store, feats, pid):
                 st.session_state[f"upgen_{pid}"] = gen + 1          # empties the upload box
                 st.session_state["upload_msg"] = (
                     f"Saved {up.name}: {len(new_ids)} record(s). It is the latest file; open the "
-                    f"Analyse tab and click Run prediction.", warns)
+                    f"Click Run prediction below.", warns)
                 st.session_state.pop("patient_result", None)
                 st.rerun()
             except PatientError as e:
@@ -1086,7 +1198,7 @@ def patient_page(store, feats, pid):
         st.markdown(f"<div class='mini-title'>Stored files ({len(files)} of {MAX_FILES})</div>",
                     unsafe_allow_html=True)
         if files:
-            with st.container(height=250, border=False):
+            with st.container(height=170, border=False):
                 for i, stored in enumerate(files):
                     shown = stored.split("_", 1)[1] if "_" in stored else stored
                     sub = recs[recs["source_file"] == stored]
@@ -1111,7 +1223,7 @@ def patient_page(store, feats, pid):
         previous_reports(store, pid, prof, recs, hist, feats)
     with t_rec:
         if cur.empty:
-            st.info("No records yet. Use the Upload data tab.")
+            st.info("No records yet. Upload a file in the Analyse tab.")
         else:
             show = cur[["record_id", "uploaded_at", "source_file"] + KEY_FEATURES].copy()
             show["missing values"] = cur[feats].isna().sum(axis=1)
@@ -1125,56 +1237,69 @@ def patient_page(store, feats, pid):
             st.dataframe(h.rename(columns={"p": "malignancy p", "s": "disagreement s"}),
                          hide_index=True, width="stretch", height=300)
     with t_an:
+        st.markdown("<div class='mini-title'>Step 1 · Upload the test file (CSV or Excel)</div>",
+                    unsafe_allow_html=True)
+        upload_section()
+        st.divider()
+        st.markdown("<div class='mini-title'>Step 2 · Run the prediction and read the result</div>",
+                    unsafe_allow_html=True)
         if cur.empty:
-            st.info("This patient has no test records yet. Open the **Upload data** tab to add a file.")
+            st.info("This patient has no test records yet. Upload a file above.")
             return
         al, ar = st.columns([1, 1.05], gap="large")
         with al:
-            mode = st.radio("Run prediction on", ["Run new prediction (latest file)",
-                                                  "Choose a stored file"],
-                            horizontal=True, key=f"mode_{pid}", label_visibility="collapsed")
-            chosen = files[0]
-            if mode.startswith("Choose"):
-                labels = [f"{_file_rank(i)}  ·  {f.split('_', 1)[-1]}  ·  "
-                          f"{_date(recs[recs['source_file'] == f]['uploaded_at'].iloc[-1], '%d %b %Y, %H:%M')}"
-                          for i, f in enumerate(files)]
-                pick = st.selectbox("Stored file", labels, key=f"file_pick_{pid}_{len(files)}",
-                                    label_visibility="collapsed")
-                chosen = files[labels.index(pick)]
-            in_file = recs[recs["source_file"] == chosen]["record_id"].tolist()
-            rid = in_file[-1]
-            c1, c2 = st.columns([2.2, 1], vertical_alignment="bottom")
-            if len(in_file) > 1:
-                rid = c1.selectbox("Row in this file", in_file, index=len(in_file) - 1,
-                                   key=f"rec_{pid}_{chosen}")
-            else:
-                c1.caption(f"File: {chosen.split('_', 1)[-1]} · record {rid}")
-            if c2.button("Run prediction", type="primary", key=f"run_{pid}", width="stretch"):
-                row = store.record(pid, rid)
-                vals = {f: (np.nan if pd.isna(row.get(f)) else float(row.get(f))) for f in feats}
-                res = predict(vals)
-                store.save_prediction(pid, rid, res)
-                store.save_report(pid, rid, patient_report(
-                    res, vals, None, f"{pid} {prof['name']}, record {rid}"))
-                st.session_state["patient_result"] = (pid, rid, res, vals)
-                st.rerun()
-            pr = st.session_state.get("patient_result")
-            if pr and pr[0] == pid and pr[1] in cur_ids:
-                _, prid, res, vals = pr
-                show_result(res)
-                rep = patient_report(res, vals, None, f"{pid} {prof['name']}, record {prid}")
-                st.download_button(f"Download report for {prid} (.txt)", rep,
-                                   file_name=f"{pid}_{prid}_report.txt", mime="text/plain",
-                                   key=f"rep_{pid}_{prid}")
-            else:
-                st.caption("Pick the latest or a stored file, then click Run prediction. Each run is saved to "
-                           "History.")
+            with st.container(key=f"step2_{pid}"):
+                chosen = files[0]                                     # the file just uploaded
+                with st.expander("Run an older file instead (optional)"):
+                    labels = [f"{_file_rank(i)}  ·  {f.split('_', 1)[-1]}  ·  "
+                              f"{_date(recs[recs['source_file'] == f]['uploaded_at'].iloc[-1], '%d %b %Y, %H:%M')}"
+                              for i, f in enumerate(files)]
+                    pick = st.selectbox("Stored file", labels, key=f"file_pick_{pid}_{len(files)}",
+                                        label_visibility="collapsed")
+                    chosen = files[labels.index(pick)]
+                in_file = recs[recs["source_file"] == chosen]["record_id"].tolist()
+                rid = in_file[-1]
+                c1, c2 = st.columns([2.2, 1], vertical_alignment="bottom")
+                if len(in_file) > 1:
+                    rid = c1.selectbox("Row in this file", in_file, index=len(in_file) - 1,
+                                       key=f"rec_{pid}_{chosen}")
+                else:
+                    c1.caption(f"File: {chosen.split('_', 1)[-1]} · record {rid}")
+                if c2.button("Run prediction", type="primary", key=f"run_{pid}", width="stretch"):
+                    row = store.record(pid, rid)
+                    vals = {f: (np.nan if pd.isna(row.get(f)) else float(row.get(f))) for f in feats}
+                    res = predict(vals)
+                    st.session_state["run_id"] = st.session_state.get("run_id", 0) + 1   # beep every run
+                    store.save_prediction(pid, rid, res)
+                    store.save_report(pid, rid, patient_report(
+                        res, vals, None, f"{pid} {prof['name']}, record {rid}"))
+                    st.session_state["patient_result"] = (pid, rid, res, vals)
+                    st.rerun()
+                pr = st.session_state.get("patient_result")
+                if pr and pr[0] == pid and pr[1] in cur_ids:
+                    _, prid, res, vals = pr
+                    show_result(res)
+                    rep = patient_report(res, vals, None, f"{pid} {prof['name']}, record {prid}")
+                    st.download_button(f"Download report for {prid} (Word document)", report_to_docx(rep),
+                                       file_name=f"{pid}_{prid}_report.docx", mime=DOCX_MIME,
+                                       key=f"rep_{pid}_{prid}")
+                else:
+                    st.caption("Click Run prediction. The result is shown, sent to the board and the buzzer "
+                               "beeps. Each run is saved to History.")
         with ar:
             if pr and pr[0] == pid and pr[1] in cur_ids:
                 explain_view(pr[2])
             else:
                 st.markdown("<div class='empty'>The explanation chart appears here after a "
                             "prediction.</div>", unsafe_allow_html=True)
+        st.divider()
+        st.markdown("<div class='mini-title'>Step 3 · Result on the device and beep</div>"
+                    "<div class='section-sub'>After Run prediction the ESP32 connects by itself, shows "
+                    "the result (screen, LED) and beeps by risk. Close Arduino Serial Monitor first. "
+                    "Research prototype. Not a medical diagnosis.</div>", unsafe_allow_html=True)
+        cur_pr = st.session_state.get("patient_result")
+        analyse_device(cur_pr[2] if cur_pr and cur_pr[0] == pid and cur_pr[1] in cur_ids else None,
+                       st.session_state.get("run_id"))
 
 
 def page_quick():
@@ -1458,8 +1583,11 @@ def main():
         st.markdown("<div class='brand'><div class='logo'>OR</div><div><div class='t1'>"
                     "Ovarian Risk</div><div class='t2'>AI screening demo</div>"
                     "</div></div>", unsafe_allow_html=True)
-        if st.query_params.get("pid") and "nav" not in st.session_state:
-            st.session_state["nav"] = "Patients"
+        if "nav" not in st.session_state:               # a refresh keeps the page that was open
+            if st.query_params.get("pid"):
+                st.session_state["nav"] = "Patients"
+            elif st.query_params.get("page") in PAGES:
+                st.session_state["nav"] = st.query_params.get("page")
         page = st.radio("Navigation", list(PAGES), key="nav", label_visibility="collapsed",
                         format_func=lambda p: p)
         sidebar_account(_SIGNED_IN_AS)
@@ -1470,6 +1598,8 @@ def main():
                     f"for research and demonstration only.</div>", unsafe_allow_html=True)
     if page != "Patients" and "pid" in st.query_params:
         del st.query_params["pid"]
+    if st.query_params.get("page") != page:
+        st.query_params["page"] = page
     return PAGES[page]()
 
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import time
 
 import streamlit as st
@@ -38,6 +39,21 @@ def _service(users_json: str) -> auth.AuthService:
     return auth.AuthService(users=json.loads(users_json))
 
 
+@st.cache_resource(show_spinner=False)
+def _tokens() -> dict:
+    """Server-side sign-in tokens (token -> session). A page refresh starts a new browser session,
+    so the token kept in the URL (?s=...) brings the signed-in session back. Lost on app restart."""
+    return {}
+
+
+def _forget_token():
+    tok = st.query_params.get("s")
+    if tok:
+        _tokens().pop(tok, None)
+    if "s" in st.query_params:
+        del st.query_params["s"]
+
+
 def service() -> auth.AuthService:
     return _service(json.dumps(_users(), sort_keys=True))
 
@@ -60,7 +76,11 @@ def _login_screen(svc: auth.AuthService, notice: str = ""):
             if go:
                 res = svc.login(email, pw)
                 if res.ok:
-                    st.session_state["auth"] = auth.new_session(email, time.time())
+                    sess = auth.new_session(email, time.time())
+                    st.session_state["auth"] = sess
+                    tok = secrets.token_urlsafe(24)
+                    _tokens()[tok] = sess
+                    st.query_params["s"] = tok
                     st.rerun()
                 elif res.locked_for:
                     m, s = divmod(res.locked_for, 60)
@@ -78,11 +98,16 @@ def require_login() -> str:
     svc = service()
     now = time.time()
     sess = st.session_state.get("auth")
+    if sess is None:                                   # page refreshed: restore from the URL token
+        sess = _tokens().get(st.query_params.get("s"))
+        if sess is not None:
+            st.session_state["auth"] = sess
     status = auth.session_state_check(sess, now)
     if status == "ok":
         sess["last"] = now
         return sess["email"]
     st.session_state.pop("auth", None)
+    _forget_token()
     notice = {"idle": "You were signed out after 30 minutes without activity.",
               "expired": "Your session ended after 8 hours. Please sign in again.",
               "none": st.session_state.pop("signed_out_msg", "")}[status]
@@ -97,6 +122,7 @@ def sidebar_account(email: str):
                     unsafe_allow_html=True)
         if st.button("Sign out", key="logout", width="stretch"):
             svc._event("logout", auth.email_key(email))
+            _forget_token()
             st.session_state.clear()
             st.session_state["signed_out_msg"] = "You have been signed out."
             st.rerun()

@@ -107,3 +107,30 @@ def test_app_shows_login_first_then_signs_in_and_out(monkeypatch):
     assert not at.exception and at.sidebar.radio                       # signed in
     at.button(key="logout").click().run()
     assert at.text_input(key="login_email") and "auth" not in at.session_state
+
+
+@needs_models
+def test_refresh_keeps_the_user_signed_in_on_the_same_page(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+    monkeypatch.setenv("OVARIAN_USERS", json.dumps(
+        {auth.email_key("t@t.org"): auth.hash_password(PW, iterations=1000)}))
+    at = AppTest.from_file(APP, default_timeout=180).run()
+    at.text_input(key="login_email").input("t@t.org")
+    at.text_input(key="login_pw").input(PW)
+    at.button[0].click().run()
+    assert at.sidebar.radio and at.query_params["s"]
+    at.sidebar.radio(key="nav").set_value("About").run()
+    assert at.query_params["page"][0] == "About" if isinstance(at.query_params["page"], list) \
+        else at.query_params["page"] == "About"
+    # "refresh": a brand-new browser session that only has the URL parameters
+    again = AppTest.from_file(APP, default_timeout=180)
+    for k in ("s", "page"):
+        v = at.query_params[k]
+        again.query_params[k] = v[0] if isinstance(v, list) else v
+    again.run()
+    assert not again.exception and again.sidebar.radio            # not sent back to the login page
+    assert again.session_state["nav"] == "About"                 # and the same page is open
+    # a wrong token does not sign anybody in
+    bad = AppTest.from_file(APP, default_timeout=180)
+    bad.query_params["s"] = "not-a-token"
+    assert bad.run().text_input(key="login_email")

@@ -5,7 +5,7 @@
 Reimplementation of "Explainable and Uncertainty-Aware Machine Learning for Ovarian Tumour
 Classification from Clinical Data" on the Lu et al. public dataset (349 patients, 48 features),
 plus two demo extensions that are not in the paper: a Streamlit app and a result display device
-(virtual for now, ESP32 later).
+(virtual, or a real ESP32 board: see `hardware/README.md`).
 
 ## Setup (Windows 11, PowerShell)
 ```powershell
@@ -78,7 +78,7 @@ a scan model can be trained and dropped in as `models/scan_model.keras` (`src/sc
 - **Patients:** every patient by name, grouped by the date they were created, 6 per page with Prev/Next, with search,
   date filter, sort, last upload and latest result. Click anywhere on a row to open that
   patient's own page (its own link, `?pid=P0001`); **All patients** returns to the list.
-  The patient page has tabs: Analyse, Upload data, Records, History. Create a patient (code, year of birth, notes), upload a raw-data file
+  The patient page has tabs: Analyse (upload a file, run the prediction, see the result and send it to the ESP32 or the virtual device), AI insights, Previous reports, Records, History. Create a patient (code, year of birth, notes), upload a raw-data file
   (CSV or Excel, one row per test, columns named like `HE4`, `CA125`, `Age` ...; the template
   can be downloaded in the app; the raw dataset's own column layout also works). Each patient
   gets a separate folder in `patient_data/<id>/` with the original files, the parsed records
@@ -135,3 +135,9 @@ only from the STATE reply, and updates after every prediction while connected.
   (broken LED, loose wire, wrong resistor, OLED address). When the ESP32 arrives (Phase 10),
   the panel will mirror the real board's STATE reply, but still look at the board itself.
 - Not a medical device. Not for clinical use.
+
+## ESP32 hardware (Phase 10)
+Wiring (picture guide `hardware/wiring_guide/picture_guide.html`, table `docs/WIRING.md`), sketch
+`hardware/esp32_display/`, Windows upload steps `hardware/README.md`, tests `hardware/TEST_CHECKLIST.md`.
+Quick PC check of a plugged-in board: `python tools/hw_selftest.py COM5`.
+Firmware parser test (needs g++): `python -m pytest tests/test_firmware_protocol.py`.

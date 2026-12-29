@@ -15,11 +15,14 @@ def _patient_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("OVARIAN_PATIENT_DIR", str(tmp_path / "patients"))
     import src.patients as P
     monkeypatch.setattr(P, "PATIENT_DIR", tmp_path / "patients")
+    # tests never open a real COM port, even on a PC with an ESP32 plugged in
+    monkeypatch.setattr("src.device.list_serial_ports", lambda: [])
 
 
 def app(page="Patients", **params):
     at = AppTest.from_file(APP, default_timeout=180)
     at.session_state["nav"] = page
+    at.session_state["dev_mode"] = "Virtual device"   # never open a real COM port in tests
     at.session_state["auth"] = {"email": "tester@example.org", "start": time.time(),
                                 "last": time.time()}
     for k, v in params.items():
@@ -81,7 +84,7 @@ def test_editing_a_value_changes_prediction():
 
 def test_device_panel_follows_state_reply():
     at = run_for(2)                                   # HIGH
-    assert "Virtual device" in [h.value for h in at.subheader]
+    assert "Device" in [h.value for h in at.subheader]
     assert at.session_state["device_state"] is None   # not connected yet
     at.button(key="dev_connect").click().run()        # Connect
     st_ = at.session_state["device_state"]
@@ -103,7 +106,8 @@ def test_patient_report_text():
     rep = at.session_state["last_report"]
     assert "FINAL RESULT: FURTHER MEDICAL EVALUATION REQUIRED" in rep
     assert "Research prototype. Not a medical diagnosis." in rep
-    assert "HE4" in rep and "33.0%" in rep
+    r = at.session_state["last_result"]
+    assert "HE4" in rep and f"{r['p'] * 100:.1f}%" in rep   # the shown probability, not a fixed number
 
 
 def test_performance_tab_renders():
@@ -196,13 +200,13 @@ def test_device_views_show_positive_negative(sid, verdict):
             assert verdict in html, view
 
 
-def test_patient_tabs_upload_first_and_ai_tab(tmp_path):
+def test_patient_tabs_analyse_first_and_ai_tab(tmp_path):
     from src.patients import PatientStore
     at = app()
     at.button(key="new_patient_btn").click().run()
     at.text_input(key="np_name").input("PT-018")
     at.button[-1].click().run()
-    assert [t.label for t in at.tabs][:3] == ["Upload data", "Analyse", "AI insights"]
+    assert [t.label for t in at.tabs][:2] == ["Analyse", "AI insights"]
     store = PatientStore(tmp_path / "patients")
     row = {"HE4": "934.1", "CA125": ">2000", "NEU": "76.5", "Age": "61"}
     store.add_upload("P0001", "v.csv", (",".join(row) + "\n" + ",".join(row.values()) + "\n").encode(),
@@ -254,7 +258,6 @@ def test_files_are_kept_and_any_stored_file_can_be_run(tmp_path):
     at.button(key="run_P0001").click().run()
     assert at.session_state["patient_result"][1] == "R002"
     # option 2: pick the previous file from the ordered list
-    at.radio(key="mode_P0001").set_value("Choose a stored file").run()
     sel = at.selectbox(key="file_pick_P0001_2")
     assert sel.options[0].startswith("Latest") and sel.options[1].startswith("Previous")
     sel.select(sel.options[1]).run()
@@ -359,3 +362,19 @@ def test_scan_page_handles_fake_and_real_images(tmp_path):
     assert r.ok and r.p is None and "no prediction" in r.message.lower()
     at = app("Scan upload")
     assert not at.exception
+
+
+def test_analyse_flow_has_no_device_choice_and_beeps_every_run(tmp_path):
+    at, _store = _patient_with_two_files(tmp_path)
+    at.run()
+    assert not at.exception, at.exception
+    assert not any(r.key == "dev_mode" for r in at.radio)              # Virtual/Real choice removed
+    assert not any(b.key == "dev_connect" for b in at.button)         # no manual Connect either
+    for _ in range(3):
+        at.button(key="run_P0001").click().run()                      # same file, same result
+        assert not at.exception, at.exception
+    dev = at.session_state["analyse_screen"]
+    sent = [e for e in dev.log
+            if e.direction == "TX" and e.text.split(",")[0] in ("LOW", "HIGH", "DEFER")]
+    assert len(sent) == 3                                              # one send + beep per click
+    assert at.session_state["device_state"] is not None
