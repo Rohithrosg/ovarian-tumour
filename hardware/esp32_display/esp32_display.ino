@@ -32,6 +32,8 @@ const int PIN_BUZZER = 14;
 const int PIN_BUTTON = 27;
 // Set KEYPAD_REVERSED to 1 if the keypad header was wired from the other end
 // (keypad pin 1 to G23 ... pin 8 to G15). Normal wiring: pin 1 to G15 ... pin 8 to G23.
+// NOTE: the first prototype board needed 1 here (rows {23,19,18,5}, cols {17,16,4,15}). If key
+// 1 shows the wrong letter on your board, set this to 1 and upload again.
 #define KEYPAD_REVERSED 0
 #if KEYPAD_REVERSED
 byte ROW_PINS[4] = {23, 19, 18, 5};
