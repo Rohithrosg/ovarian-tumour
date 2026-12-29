@@ -503,12 +503,11 @@ def analyse_device(result, run_id):
     port = find_esp32_port()
     if port:
         dev = serial_device(port)
-        where = f"ESP32 on {port}"
     else:
         dev = st.session_state.setdefault("analyse_screen", VirtualDevice())
-        where = "no ESP32 found (plug it in with a data USB cable): on-screen board only"
     if result is None:
-        st.caption(f"Click Run prediction. Output goes to: {where}.")
+        st.caption(f"Click Run prediction. Output goes to the ESP32 on {port}." if port else
+                   "Click Run prediction. No ESP32 found here, so the result shows on the on-screen board.")
         return
     msg = (result["device_label"], round(result["p"], 3), round(result["s"], 3))
     key = (run_id, port, msg)                       # every Run click sends (and beeps) again
@@ -535,7 +534,12 @@ def analyse_device(result, run_id):
             st.error(st.session_state["dev_error"] + "  Close Arduino Serial Monitor and other "
                      "programs that use the port, then click Send again.")
         elif state:
-            st.success(f"Sent to {where}. Screen: {state.verdict}.")
+            if port:
+                st.success(f"Sent to the ESP32 on {port}. Screen: {state.verdict}.")
+            else:
+                st.info("No ESP32 found, so this is the on-screen board only. The real board works only "
+                        "when the app runs on the PC it is plugged into (open http://localhost:8501 "
+                        f"after start_app.bat). Screen: {state.verdict}.")
         if st.button("Send again to the board", key="dev_resend", width="stretch"):
             st.session_state["run_id"] = st.session_state.get("run_id", 0) + 1
             st.rerun()
