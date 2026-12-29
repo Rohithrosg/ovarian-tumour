@@ -39,7 +39,7 @@ from src import config as C
 from src.data import load_split
 from src.device import (OLED_H, OLED_W, VERDICT, DeviceError, SerialDevice, VirtualDevice,
                         list_serial_ports)
-from src.web_serial import web_serial_html
+from src.web_serial import message_html, web_serial_html
 from src.patients import MAX_FILES, PatientError, PatientStore, load_sample_patients, template_csv
 from src.predict import features, predict
 from src.report_docx import DOCX_MIME, report_to_docx
@@ -556,7 +556,8 @@ def analyse_device(result, run_id):
         st.markdown(board_html(state), unsafe_allow_html=True)
     if not port:
         st.markdown("**Real ESP32 from this browser (USB, Chrome or Edge)**")
-        components.html(web_serial_html(*msg, run_id), height=130)
+        st.html(message_html(*msg, run_id))
+        components.html(web_serial_html(), height=130)
     st.session_state["device_state"] = state
 
 
