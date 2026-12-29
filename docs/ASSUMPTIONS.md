@@ -169,5 +169,5 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
 - **Online app and the ESP32 (browser USB).** The online app runs on a server and cannot open the board's COM port, so
   `src/web_serial.py` adds a page component that uses the browser's Web Serial API (Chrome or Edge). It sends the same
   `LABEL,p,s` line and shows the `STATE` reply. The browser asks the user to pick the port once; a port allowed before is
-  reused without a click. The board restarts when the port opens, so the page waits 2.5 s before sending. Not tested on real
+  reused without a click. The page stays loaded and keeps the port open between runs (the app puts each new message in a hidden element the page polls), because opening or closing the port restarts the ESP32 and its screen falls back to "Waiting for app". DTR/RTS are set low right after opening; the page waits 2.5 s once after the first open. Not tested on real
   hardware from the cloud container (only against a fake serial port).
