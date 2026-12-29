@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 import shap
 import streamlit as st
+import streamlit.components.v1 as components
 
 import importlib  # noqa: E402
 
@@ -38,6 +39,7 @@ from src import config as C
 from src.data import load_split
 from src.device import (OLED_H, OLED_W, VERDICT, DeviceError, SerialDevice, VirtualDevice,
                         list_serial_ports)
+from src.web_serial import web_serial_html
 from src.patients import MAX_FILES, PatientError, PatientStore, load_sample_patients, template_csv
 from src.predict import features, predict
 from src.report_docx import DOCX_MIME, report_to_docx
@@ -537,9 +539,9 @@ def analyse_device(result, run_id):
             if port:
                 st.success(f"Sent to the ESP32 on {port}. Screen: {state.verdict}.")
             else:
-                st.info("No ESP32 found, so this is the on-screen board only. The real board works only "
-                        "when the app runs on the PC it is plugged into (open http://localhost:8501 "
-                        f"after start_app.bat). Screen: {state.verdict}.")
+                st.info("No ESP32 on this computer's server, so this is the on-screen board. To use the real "
+                        "board from this page, plug it into your PC and use the Connect ESP32 (USB) "
+                        f"button below in Chrome or Edge. Screen: {state.verdict}.")
         if st.button("Send again to the board", key="dev_resend", width="stretch"):
             st.session_state["run_id"] = st.session_state.get("run_id", 0) + 1
             st.rerun()
@@ -552,6 +554,9 @@ def analyse_device(result, run_id):
             st.code("\n".join(lines[::-1]) or "(empty)", language=None)
     with cr:
         st.markdown(board_html(state), unsafe_allow_html=True)
+    if not port:
+        st.markdown("**Real ESP32 from this browser (USB, Chrome or Edge)**")
+        components.html(web_serial_html(*msg, run_id), height=130)
     st.session_state["device_state"] = state
 
 

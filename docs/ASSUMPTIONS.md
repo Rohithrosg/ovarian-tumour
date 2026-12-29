@@ -165,3 +165,9 @@ Choices that the paper (not yet available to us) or CLAUDE.md does not specify.
 - **Sketch** boots with a 0.8 s LED and buzzer self-test, then waits ("Waiting for app").
 
 - Report downloads (2026-12-28, Mani): the report is downloaded as a Word document (.docx) built by `src/report_docx.py` with the standard library only (no extra package). The text version is still what is stored in the patient's `reports` folder. Every report carries "Research prototype. Not a medical diagnosis." at the top and at the end.
+
+- **Online app and the ESP32 (browser USB).** The online app runs on a server and cannot open the board's COM port, so
+  `src/web_serial.py` adds a page component that uses the browser's Web Serial API (Chrome or Edge). It sends the same
+  `LABEL,p,s` line and shows the `STATE` reply. The browser asks the user to pick the port once; a port allowed before is
+  reused without a click. The board restarts when the port opens, so the page waits 2.5 s before sending. Not tested on real
+  hardware from the cloud container (only against a fake serial port).
