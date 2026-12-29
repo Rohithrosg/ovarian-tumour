@@ -47,6 +47,7 @@ prototype (likely a loose wire on GPIO 5). Serial protocol: 115200 baud, `LABEL,
 - Scan-image prediction is not available (no labelled scan dataset was reachable).
 
 ## Before selling or sharing
+- Hand over a copy made from GitHub `main` only. Never include `patient_data/`, saved reports or login secrets from any PC.
 - Check the licence and terms of the public dataset (Lu et al., Mendeley Data) and of the paper, and credit them.
 - Add a LICENSE file chosen by the owner. None is included yet.
 - Do not market it as a diagnostic or medical product without the regulatory approvals for your country.
